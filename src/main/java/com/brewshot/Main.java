@@ -1359,11 +1359,15 @@ public final class Main {
         private String gateStatus(boolean requested, long observed) {
             if (!requested) return "not-requested";
             if (observed > 0) return "failed";
-            return complete() ? "passed" : "inconclusive";
+            return errorsComplete() ? "passed" : "inconclusive";
+        }
+
+        private boolean errorsComplete() {
+            return errorsDropped == 0 && !ingressLoss.hasLoss();
         }
 
         private boolean complete() {
-            return consoleDropped == 0 && errorsDropped == 0 && !ingressLoss.hasLoss();
+            return consoleDropped == 0 && errorsComplete();
         }
 
         String outcome() {
@@ -1405,7 +1409,7 @@ public final class Main {
             root.put("consoleComplete", consoleDropped == 0 && !ingressLoss.hasLoss());
             root.put("errorsCount", errors.size());
             root.put("errorsDropped", errorsDropped);
-            root.put("errorsComplete", errorsDropped == 0 && !ingressLoss.hasLoss());
+            root.put("errorsComplete", errorsComplete());
             root.put("inboxDropped", ingressLoss.inboxDropped());
             root.put("inboxCountDropped", ingressLoss.inboxCountDropped());
             root.put("inboxByteDropped", ingressLoss.inboxByteDropped());
