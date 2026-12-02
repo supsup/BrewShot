@@ -77,6 +77,25 @@ class MainPageDiagnosticsTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void droppedConsoleNoiseLeavesBothErrorOnlyGatesConclusive() {
+        for (String gateName : List.of("pageErrors", "consoleErrors")) {
+            Main.PageDiagnosticsReceipt receipt = new Main.PageDiagnosticsReceipt(
+                List.of("log: retained"), 1, List.of(), 0,
+                BrewShot.IngressLoss.NONE, false,
+                gateName.equals("pageErrors"), gateName.equals("consoleErrors"));
+            Map<String, Object> json = receipt.toJson();
+            Map<String, Object> gate = (Map<String, Object>) json.get("gate");
+
+            assertEquals(0, receipt.exitCode(), gateName);
+            assertEquals("passed", gate.get(gateName));
+            assertEquals(Boolean.TRUE, json.get("errorsComplete"));
+            assertEquals(Boolean.FALSE, json.get("consoleComplete"));
+            assertEquals(Boolean.FALSE, json.get("complete"));
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void droppedRelevantEvidenceIsInconclusiveNeverClean() {
         Main.PageDiagnosticsReceipt gated = new Main.PageDiagnosticsReceipt(
             List.of("log: retained"), 0,
