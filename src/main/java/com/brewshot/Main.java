@@ -1318,6 +1318,7 @@ public final class Main {
             long consoleDropped,
             java.util.List<String> errors,
             long errorsDropped,
+            BrewShot.IngressLoss ingressLoss,
             boolean includeText,
             boolean failPageErrors,
             boolean failConsoleErrors) {
@@ -1336,7 +1337,7 @@ public final class Main {
             return new PageDiagnosticsReceipt(
                 snapshot.console(), snapshot.consoleDropped(),
                 snapshot.errors(), snapshot.errorsDropped(),
-                includeText, failPageErrors, failConsoleErrors);
+                snapshot.ingressLoss(), includeText, failPageErrors, failConsoleErrors);
         }
 
         private long pageErrorCount() {
@@ -1358,10 +1359,11 @@ public final class Main {
         private String gateStatus(boolean requested, long observed) {
             if (!requested) return "not-requested";
             if (observed > 0) return "failed";
-            // Both error classes share the library's one bounded errorLog. A dropped entry is
-            // therefore relevant to either negative claim: absent retained evidence cannot prove
-            // which class was dropped, so the only honest result is inconclusive.
-            return errorsDropped > 0 ? "inconclusive" : "passed";
+            return complete() ? "passed" : "inconclusive";
+        }
+
+        private boolean complete() {
+            return consoleDropped == 0 && errorsDropped == 0 && !ingressLoss.hasLoss();
         }
 
         String outcome() {
@@ -1370,7 +1372,7 @@ public final class Main {
             }
             if ("inconclusive".equals(pageGateStatus())
                     || "inconclusive".equals(consoleGateStatus())
-                    || (includeText && (consoleDropped > 0 || errorsDropped > 0))) {
+                    || (includeText && !complete())) {
                 return "inconclusive";
             }
             return (failPageErrors || failConsoleErrors) ? "passed" : "complete";
@@ -1400,11 +1402,16 @@ public final class Main {
             java.util.Map<String, Object> root = new java.util.LinkedHashMap<>();
             root.put("consoleCount", console.size());
             root.put("consoleDropped", consoleDropped);
-            root.put("consoleComplete", consoleDropped == 0);
+            root.put("consoleComplete", consoleDropped == 0 && !ingressLoss.hasLoss());
             root.put("errorsCount", errors.size());
             root.put("errorsDropped", errorsDropped);
-            root.put("errorsComplete", errorsDropped == 0);
-            root.put("complete", consoleDropped == 0 && errorsDropped == 0);
+            root.put("errorsComplete", errorsDropped == 0 && !ingressLoss.hasLoss());
+            root.put("inboxDropped", ingressLoss.inboxDropped());
+            root.put("inboxCountDropped", ingressLoss.inboxCountDropped());
+            root.put("inboxByteDropped", ingressLoss.inboxByteDropped());
+            root.put("oversizedDropped", ingressLoss.oversizedDropped());
+            root.put("oversizedDroppedBytes", ingressLoss.oversizedDroppedBytes());
+            root.put("complete", complete());
             root.put("pageErrorCount", pageErrorCount());
             root.put("consoleErrorCount", consoleErrorCount());
             if (includeText) {

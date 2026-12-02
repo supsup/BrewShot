@@ -158,19 +158,24 @@ brewshot page.html -o shot.png --json shot.json --fail-console-errors
 
 All three flags require an explicit `--json` path before Chrome starts.
 `--page-diagnostics` adds the bounded `console` and `errors` arrays, counts,
-existing drop counters, and completeness to the manifest. The gate-only flags
+drop counters, and completeness to the manifest. The gate-only flags
 record counts/status but do not disclose raw page text. `--fail-page-errors`
 means uncaught page exceptions; it deliberately ignores `console.error`, whose
 often-noisy signal is gated only by the separate `--fail-console-errors` opt-in.
 
 The screenshot and private JSON sidecar are published before a tripped gate
-returns exit 4. If the shared bounded error stream dropped evidence and no
-retained entry already proves failure, the gate is **inconclusive (exit 5)**,
-never clean. Forced raw-diagnostics overflow is likewise exit 5. Drop counters
-are evidence, not decoration. Console and exception arrays each preserve their
-own arrival order; V1 claims no total order across those independent CDP
-streams. Raw strings receive the library's existing entry/UTF-8 byte bounds,
-not general secret redaction.
+returns exit 4. When a diagnostic log or the transport dropped evidence and
+no retained entry proves failure, a requested gate is **inconclusive (exit 5)**.
+Incomplete raw diagnostics also return exit 5. Ingress counters report losses
+observed since the latest navigation started. `inboxDropped` totals
+`inboxCountDropped` and `inboxByteDropped`, the numbers of messages rejected by
+the inbox's count and byte limits. `oversizedDropped` counts the messages that
+crossed the per-message limit, and `oversizedDroppedBytes` counts the UTF-8
+bytes observed for discarded messages.
+
+Console and exception arrays each preserve their own arrival order; V1 claims
+no total order across those independent CDP streams. Raw strings receive the
+library's existing entry/UTF-8 byte bounds, not general secret redaction.
 
 ### Signed-in captures without a credential in `ps`
 

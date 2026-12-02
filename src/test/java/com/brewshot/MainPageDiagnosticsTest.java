@@ -45,7 +45,7 @@ class MainPageDiagnosticsTest {
         Main.PageDiagnosticsReceipt pageGate = new Main.PageDiagnosticsReceipt(
             List.of("log: first", "error: benign-third-party"), 0,
             List.of("console.error: benign-third-party"), 0,
-            false, true, false);
+            BrewShot.IngressLoss.NONE, false, true, false);
         Map<String, Object> pageJson = pageGate.toJson();
         Map<String, Object> pageGateJson = (Map<String, Object>) pageJson.get("gate");
 
@@ -59,7 +59,7 @@ class MainPageDiagnosticsTest {
 
         Main.PageDiagnosticsReceipt consoleGate = new Main.PageDiagnosticsReceipt(
             pageGate.console(), 0, pageGate.errors(), 0,
-            false, false, true);
+            BrewShot.IngressLoss.NONE, false, false, true);
         Map<String, Object> consoleGateJson =
             (Map<String, Object>) consoleGate.toJson().get("gate");
         assertEquals("failed", consoleGateJson.get("consoleErrors"));
@@ -68,7 +68,7 @@ class MainPageDiagnosticsTest {
 
         Main.PageDiagnosticsReceipt uncaught = new Main.PageDiagnosticsReceipt(
             List.of(), 0, List.of("uncaught: Error: kaput"), 0,
-            true, true, false);
+            BrewShot.IngressLoss.NONE, true, true, false);
         Map<String, Object> uncaughtJson = uncaught.toJson();
         assertEquals(List.of("uncaught: Error: kaput"), uncaughtJson.get("errors"));
         assertEquals(1L, uncaughtJson.get("pageErrorCount"));
@@ -81,7 +81,7 @@ class MainPageDiagnosticsTest {
         Main.PageDiagnosticsReceipt gated = new Main.PageDiagnosticsReceipt(
             List.of("log: retained"), 0,
             List.of("console.error: retained but no uncaught exception"), 1,
-            false, true, false);
+            BrewShot.IngressLoss.NONE, false, true, false);
         Map<String, Object> json = gated.toJson();
         Map<String, Object> gate = (Map<String, Object>) json.get("gate");
 
@@ -93,7 +93,7 @@ class MainPageDiagnosticsTest {
 
         Main.PageDiagnosticsReceipt raw = new Main.PageDiagnosticsReceipt(
             List.of("partial..."), 1, List.of(), 0,
-            true, false, false);
+            BrewShot.IngressLoss.NONE, true, false, false);
         assertEquals("inconclusive", raw.outcome());
         assertEquals(5, raw.exitCode(), "an explicitly requested raw capture must not hide drops");
     }
@@ -103,11 +103,11 @@ class MainPageDiagnosticsTest {
         Main.PageDiagnosticsReceipt first = new Main.PageDiagnosticsReceipt(
             List.of("log: first", "warning: second", "log: third"), 2,
             List.of("console.error: fourth", "uncaught: Error: fifth"), 1,
-            true, true, true);
+            BrewShot.IngressLoss.NONE, true, true, true);
         Main.PageDiagnosticsReceipt repeated = new Main.PageDiagnosticsReceipt(
             List.of("log: first", "warning: second", "log: third"), 2,
             List.of("console.error: fourth", "uncaught: Error: fifth"), 1,
-            true, true, true);
+            BrewShot.IngressLoss.NONE, true, true, true);
 
         assertEquals(first.console(), repeated.console());
         assertEquals(first.errors(), repeated.errors());
