@@ -503,6 +503,7 @@ class CdpInboxWiringTest {
             String result = switch (method) {
                 case "Target.createTarget" -> "{\"targetId\":\"target\"}";
                 case "Target.attachToTarget" -> "{\"sessionId\":\"session\"}";
+                case "Runtime.evaluate" -> "{\"result\":{\"value\":\"0x0\"}}";
                 default -> "{}";
             };
             listener.onText(this, "{\"id\":" + id + ",\"result\":" + result + "}", true);
