@@ -173,6 +173,7 @@ public final class Main {
         boolean sizeAuto = false;   // an explicit --size auto: must resolve or refuse
         long settleMs = 800;
         String evalExpr = null;
+        java.util.List<Path> evalFiles = new java.util.ArrayList<>();
         int jpegQuality = CLI_JPEG_QUALITY;
         boolean jpegQualitySet = false;
         String waitJs = null;
@@ -237,8 +238,11 @@ public final class Main {
                 }
                 case "--settle" -> settleMs = posLong("--settle", requireValue(args, ++i));
                 case "--eval" -> evalExpr = requireValue(args, ++i);
-                case "--eval-file" -> evalExpr = BoundedUtf8.read(
-                    Path.of(requireValue(args, ++i)), MAX_EVAL_FILE_BYTES, "--eval-file");
+                case "--eval-file" -> {
+                    Path file = Path.of(requireValue(args, ++i));
+                    evalExpr = BoundedUtf8.read(file, MAX_EVAL_FILE_BYTES, "--eval-file");
+                    evalFiles.add(file);
+                }
                 case "--wait-js" -> waitJs = requireValue(args, ++i);
                 case "--wait-timeout" -> {
                     waitTimeoutMs = posLong("--wait-timeout", requireValue(args, ++i));
@@ -416,6 +420,18 @@ public final class Main {
         else if (input.matches("^[a-z][a-z0-9+.-]*://.*")) { mode = "url"; }
         else if (Files.exists(Path.of(input))) { mode = "file"; }
         else { return err("not a URL, an existing file, or '-': " + input); }
+
+        try {
+            Path inputFile = mode.equals("file") ? Path.of(input) : null;
+            requireDistinctPaths("-o", out, "input file", inputFile);
+            requireDistinctPaths("--json", jsonManifest, "input file", inputFile);
+            for (Path evalFile : evalFiles) {
+                requireDistinctPaths("-o", out, "--eval-file", evalFile);
+                requireDistinctPaths("--json", jsonManifest, "--eval-file", evalFile);
+            }
+        } catch (IllegalArgumentException | java.io.IOException aliasFailure) {
+            return err(aliasFailure.getMessage());
+        }
 
         // --size auto (plan 982dcab9): a local .svg sizes the viewport to its own drawing,
         // read from the file BEFORE stdin, Chrome discovery or any artifact. An explicit
