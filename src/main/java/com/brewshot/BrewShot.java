@@ -154,6 +154,8 @@ public final class BrewShot implements AutoCloseable {
     private final LinkedBlockingQueue<InboxMessage> inbox;
     /** Shared with the production Accumulator so dequeues return retained-byte capacity. */
     private final InboxBudget inboxBudget;
+    /** The diagnostic window starts with the same boundary as the console and error logs. */
+    private IngressLoss navigationIngressStart = IngressLoss.NONE;
     private final long closeTimeoutMs;
     private final AtomicBoolean closed = new AtomicBoolean();
     /** Only awaitable events are kept here (Page.loadEventFired) — bounded by design. */
@@ -2770,6 +2772,7 @@ public final class BrewShot implements AutoCloseable {
         pendingEvents.removeIf(e -> "Page.loadEventFired".equals(e.get("method")));
         consoleLog.clear();
         errorLog.clear();
+        navigationIngressStart = inboxBudget.ingressLoss();
         inFlightRequestIds.clear();
         lastNetChangeNanos = System.nanoTime();
         appliedTimezone = null;
@@ -3116,20 +3119,40 @@ public final class BrewShot implements AutoCloseable {
     /**
      * One CLI-facing snapshot of both bounded page-voice logs after a single inbox drain.
      * Package-private on purpose: the stable library API remains {@link #console()} and
-     * {@link #errors()}, while the CLI needs all four values to describe one honest processed
-     * prefix rather than draining separately between fields.
+     * {@link #errors()}, while the CLI needs one snapshot of the processed logs and the
+     * ingress loss observed since the most recent navigation began.
      */
     DiagnosticsSnapshot diagnosticsSnapshot() {
         drainInboxNonBlocking();
         return new DiagnosticsSnapshot(
-            consoleLog.view(), consoleLog.dropped(), errorLog.view(), errorLog.dropped());
+            consoleLog.view(), consoleLog.dropped(), errorLog.view(), errorLog.dropped(),
+            inboxBudget.ingressLoss().since(navigationIngressStart));
     }
 
     record DiagnosticsSnapshot(
             List<String> console,
             long consoleDropped,
             List<String> errors,
-            long errorsDropped) { }
+            long errorsDropped,
+            IngressLoss ingressLoss) { }
+
+    record IngressLoss(long inboxCountDropped, long inboxByteDropped,
+                       long oversizedDropped, long oversizedDroppedBytes) {
+        static final IngressLoss NONE = new IngressLoss(0, 0, 0, 0);
+
+        long inboxDropped() { return inboxCountDropped + inboxByteDropped; }
+
+        boolean hasLoss() {
+            return inboxCountDropped != 0 || inboxByteDropped != 0
+                || oversizedDropped != 0 || oversizedDroppedBytes != 0;
+        }
+
+        IngressLoss since(IngressLoss start) {
+            return new IngressLoss(inboxCountDropped - start.inboxCountDropped,
+                inboxByteDropped - start.inboxByteDropped, oversizedDropped - start.oversizedDropped,
+                oversizedDroppedBytes - start.oversizedDroppedBytes);
+        }
+    }
 
     /**
      * Total CDP messages rejected because the undrained inbox hit either its
@@ -4555,9 +4578,10 @@ public final class BrewShot implements AutoCloseable {
         private final long maxBytes;
         private final boolean tracked;
         private long retainedBytes;
-        private long inboxDropped;
         private long inboxCountDropped;
         private long inboxByteDropped;
+        private long oversizedDropped;
+        private long oversizedDroppedBytes;
 
         InboxBudget(long maxBytes) {
             this(maxBytes, true);
@@ -4596,24 +4620,38 @@ public final class BrewShot implements AutoCloseable {
         }
 
         synchronized void recordCountDrop() {
-            inboxDropped++;
             inboxCountDropped++;
         }
 
         synchronized void recordByteDrop() {
-            inboxDropped++;
             inboxByteDropped++;
+        }
+
+        synchronized boolean recordOversizedDrop(long bytes) {
+            oversizedDroppedBytes += bytes;
+            return ++oversizedDropped == 1;
+        }
+
+        synchronized void recordOversizedBytes(long bytes) {
+            oversizedDroppedBytes += bytes;
+        }
+
+        synchronized IngressLoss ingressLoss() {
+            return new IngressLoss(inboxCountDropped, inboxByteDropped,
+                oversizedDropped, oversizedDroppedBytes);
         }
 
         long maxBytes() { return maxBytes; }
 
         synchronized long retainedBytes() { return retainedBytes; }
 
-        synchronized long inboxDropped() { return inboxDropped; }
+        synchronized long inboxDropped() { return inboxCountDropped + inboxByteDropped; }
 
         synchronized long inboxCountDropped() { return inboxCountDropped; }
 
         synchronized long inboxByteDropped() { return inboxByteDropped; }
+
+        synchronized long oversizedDropped() { return oversizedDropped; }
     }
 
     /**
@@ -4653,7 +4691,6 @@ public final class BrewShot implements AutoCloseable {
         /** A terminal high surrogate was counted as replacement in the prior chunk. */
         private boolean trailingHighSurrogate;
         private boolean overflowed;
-        private long dropped;
         private boolean inboxCountDropAnnounced;
         private boolean inboxByteDropAnnounced;
 
@@ -4685,29 +4722,29 @@ public final class BrewShot implements AutoCloseable {
          */
         void accept(CharSequence data, boolean last) {
             Objects.requireNonNull(data, "data");
-            if (!overflowed) {
-                long addedBytes = encodedBytesInNextChunk(data, last);
-                if (addedBytes > maxMessageBytes - bufferedUtf8Bytes) {
-                    overflowed = true;
-                    resetBuffer(); // release the partial NOW — this is the whole point
-                } else {
-                    bufferedUtf8Bytes += addedBytes;
-                    buf.append(data);
+            // Count each chunk even after discarding its text so the receipt sees the loss
+            // immediately and preserves the exact UTF-8 byte count through the final chunk.
+            long addedBytes = encodedBytesInNextChunk(data, last);
+            if (overflowed) {
+                inboxBudget.recordOversizedBytes(addedBytes);
+            } else if (addedBytes > maxMessageBytes - bufferedUtf8Bytes) {
+                overflowed = true;
+                buf.setLength(0);
+                if (inboxBudget.recordOversizedDrop(bufferedUtf8Bytes + addedBytes)) {
+                    System.err.println("brewshot: dropped an oversized CDP message (exceeds "
+                        + maxMessageBytes + "-byte UTF-8 ceiling; "
+                        + "brewshot.maxCdpMessageBytes)."
+                        + " Further such drops are counted, not re-announced.");
                 }
+            } else {
+                bufferedUtf8Bytes += addedBytes;
+                buf.append(data);
             }
             if (last) {
-                if (overflowed) {
-                    dropped++;
-                    if (dropped == 1) {
-                        System.err.println("brewshot: dropped an oversized CDP message (exceeds "
-                            + maxMessageBytes + "-byte UTF-8 ceiling; "
-                            + "brewshot.maxCdpMessageBytes)."
-                            + " Further such drops are counted, not re-announced.");
-                    }
-                    overflowed = false;
-                } else {
+                if (!overflowed) {
                     enqueue(buf.toString(), bufferedUtf8Bytes);
                 }
+                overflowed = false;
                 resetBuffer();
             }
         }
@@ -4795,7 +4832,7 @@ public final class BrewShot implements AutoCloseable {
         }
 
         /** Count of CDP messages dropped for exceeding the per-message byte ceiling. */
-        long dropped() { return dropped; }
+        long dropped() { return inboxBudget.oversizedDropped(); }
 
         /** Count of whole messages dropped for exceeding the cumulative inbox cap. */
         long inboxDropped() { return inboxBudget.inboxDropped(); }

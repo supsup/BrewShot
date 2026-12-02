@@ -10,8 +10,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.http.WebSocket;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -346,6 +348,105 @@ class CdpInboxWiringTest {
         }
     }
 
+    @Test
+    void captureReceiptCountsInboxLimitAndClearsEarlierLossAtTheNextNavigation(@TempDir Path temp)
+            throws Exception {
+        var inbox = new LinkedBlockingQueue<BrewShot.InboxMessage>(3);
+        var budget = new BrewShot.InboxBudget(256);
+        var accumulator = new BrewShot.Accumulator(inbox, 128, 2, budget);
+        try (BrewShot shot = new BrewShot(new FakeProcess(), Files.createDirectory(temp.resolve("profile")),
+                new BootstrapWebSocket(accumulator), inbox, 40L, budget)) {
+            shot.open("about:blank");
+            accumulator.accept("{}", true);
+            accumulator.accept("{}", true);
+            accumulator.accept("{}", true);
+            accumulator.accept("x".repeat(129), true);
+
+            var before = Main.PageDiagnosticsReceipt.capture(shot, false, true, true);
+            var diagnostics = before.toJson();
+            assertEquals(1L, diagnostics.get("inboxDropped"));
+            assertEquals(1L, diagnostics.get("inboxCountDropped"));
+            assertEquals(0L, diagnostics.get("inboxByteDropped"));
+            assertEquals(1L, diagnostics.get("oversizedDropped"));
+            assertEquals(129L, diagnostics.get("oversizedDroppedBytes"));
+            assertEquals(Boolean.FALSE, diagnostics.get("consoleComplete"));
+            assertEquals(Boolean.FALSE, diagnostics.get("errorsComplete"));
+            assertEquals(List.of("page-errors", "console-errors"),
+                ((Map<?, ?>) diagnostics.get("gate")).get("inconclusive"));
+            assertEquals(5, before.exitCode());
+
+            shot.open("about:blank");
+            var after = Main.PageDiagnosticsReceipt.capture(shot, false, true, true);
+            assertEquals(1L, shot.inboxDropped(), "library counters remain monotonic");
+            assertEquals(0L, after.toJson().get("inboxDropped"));
+            assertEquals(0L, after.toJson().get("oversizedDropped"));
+            assertEquals(0L, after.toJson().get("oversizedDroppedBytes"));
+            assertEquals(Boolean.TRUE, after.toJson().get("complete"));
+            assertEquals(0, after.exitCode());
+        }
+    }
+
+    @Test
+    void captureReceiptTreatsInboxByteLossAsInconclusiveUntilMatchingErrorRemains(@TempDir Path temp)
+            throws Exception {
+        String error = "{\"method\":\"Runtime.exceptionThrown\","
+            + "\"params\":{\"exceptionDetails\":{\"text\":\"fixture\"}}}";
+        var inbox = new LinkedBlockingQueue<BrewShot.InboxMessage>(5);
+        var budget = new BrewShot.InboxBudget(error.length());
+        var accumulator = new BrewShot.Accumulator(inbox, 256, 4, budget);
+        try (BrewShot shot = new BrewShot(new FakeProcess(), Files.createDirectory(temp.resolve("profile")),
+                new SilentWebSocket(), inbox, 40L, budget)) {
+            accumulator.accept("{}", true);
+            accumulator.accept(error, true);
+            var dropped = Main.PageDiagnosticsReceipt.capture(shot, true, true, false);
+            assertEquals(1L, dropped.toJson().get("inboxDropped"));
+            assertEquals(0L, dropped.toJson().get("inboxCountDropped"));
+            assertEquals(1L, dropped.toJson().get("inboxByteDropped"));
+            assertEquals(List.of(), dropped.errors());
+            assertEquals(Boolean.FALSE, dropped.toJson().get("complete"));
+            assertEquals(5, dropped.exitCode());
+
+            accumulator.accept(error, true);
+            accumulator.accept("{}", true);
+            var retained = Main.PageDiagnosticsReceipt.capture(shot, true, true, true);
+            var retainedGate = (Map<?, ?>) retained.toJson().get("gate");
+            assertEquals(2L, retained.toJson().get("inboxByteDropped"));
+            assertEquals(List.of("uncaught: fixture"), retained.errors());
+            assertEquals("failed", retainedGate.get("pageErrors"));
+            assertEquals("inconclusive", retainedGate.get("consoleErrors"));
+            assertEquals(4, retained.exitCode());
+        }
+    }
+
+    @Test
+    void captureReceiptTracksDiscardedUtf8BytesAcrossOversizedFragments(@TempDir Path temp)
+            throws Exception {
+        var inbox = new LinkedBlockingQueue<BrewShot.InboxMessage>(5);
+        var budget = new BrewShot.InboxBudget(256);
+        var accumulator = new BrewShot.Accumulator(inbox, 5, 4, budget);
+        try (BrewShot shot = new BrewShot(new FakeProcess(), Files.createDirectory(temp.resolve("profile")),
+                new SilentWebSocket(), inbox, 40L, budget)) {
+            String first = "abcde\uD83D";
+            String last = "\uDE00é";
+            accumulator.accept(first, false);
+            var partial = Main.PageDiagnosticsReceipt.capture(shot, false, true, false);
+            assertEquals(1L, partial.toJson().get("oversizedDropped"));
+            assertEquals(5, partial.exitCode(), "a known loss is visible before the final fragment");
+            accumulator.accept(last, true);
+            accumulator.accept("{}", true);
+            assertEquals("{}", inbox.element().raw(), "only the next small message is retained");
+
+            var raw = Main.PageDiagnosticsReceipt.capture(shot, true, false, false);
+            var diagnostics = raw.toJson();
+            assertEquals(0L, diagnostics.get("inboxDropped"));
+            assertEquals(1L, diagnostics.get("oversizedDropped"));
+            assertEquals((long) (first + last).getBytes(StandardCharsets.UTF_8).length,
+                diagnostics.get("oversizedDroppedBytes"));
+            assertEquals(Boolean.FALSE, diagnostics.get("complete"));
+            assertEquals(5, raw.exitCode());
+        }
+    }
+
     // ---- review brewshot/249: a CALLER must be able to observe the close ---------
 
     /**
@@ -386,7 +487,7 @@ class CdpInboxWiringTest {
         @Override public void abort() { }
     }
 
-    /** Auto-replies to the five bootstrap commands so finishLaunch returns a real client. */
+    /** Auto-replies to bootstrap and navigation commands without opening a socket. */
     private static final class BootstrapWebSocket extends SilentWebSocket {
         private final WebSocket.Listener listener;
 
@@ -398,12 +499,17 @@ class CdpInboxWiringTest {
             @SuppressWarnings("unchecked")
             Map<String, Object> sent = (Map<String, Object>) MiniJson.parse(data.toString());
             int id = ((Number) sent.get("id")).intValue();
-            String result = switch (String.valueOf(sent.get("method"))) {
+            String method = String.valueOf(sent.get("method"));
+            String result = switch (method) {
                 case "Target.createTarget" -> "{\"targetId\":\"target\"}";
                 case "Target.attachToTarget" -> "{\"sessionId\":\"session\"}";
+                case "Runtime.evaluate" -> "{\"result\":{\"value\":\"0x0\"}}";
                 default -> "{}";
             };
             listener.onText(this, "{\"id\":" + id + ",\"result\":" + result + "}", true);
+            if ("Page.navigate".equals(method)) {
+                listener.onText(this, "{\"method\":\"Page.loadEventFired\"}", true);
+            }
             return CompletableFuture.completedFuture(this);
         }
     }
