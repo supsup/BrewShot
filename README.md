@@ -47,6 +47,10 @@ output symlinks fail before temporary-file creation. Output aliases are
 rejected before artifacts are written; when either future target is absent,
 Unicode-normalized case-only variants are rejected conservatively, including
 on case-sensitive mounts.
+If the capture output or its `--json` sidecar resolves to the local input file
+or a file passed to `--eval-file`, BrewShot exits with status 2 before looking
+for Chrome or writing artifacts. This includes normalized paths, symlinks, and
+hard links to those files.
 When `--json` accompanies `--eval`, the manifest's `eval` field preserves the
 JSON value itself — null, boolean, number, string, array, or object — instead
 of flattening it through `String.valueOf`.

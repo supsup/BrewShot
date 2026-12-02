@@ -17,6 +17,7 @@ import java.util.Base64;
 import java.util.ArrayList;
 import java.net.http.WebSocket;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -806,6 +807,138 @@ class MainCliTest {
             "--json", linkedManifest.toString()}));
         assertEquals("existing evidence", Files.readString(linkedOutput));
         assertEquals("existing evidence", Files.readString(linkedManifest));
+    }
+
+    @Test
+    void captureManifestRefusesNormalizedInputAlias(@TempDir Path directory) throws Exception {
+        Path input = directory.resolve("page.html");
+        Files.writeString(input, "<p>input</p>");
+        Path output = directory.resolve("capture.png");
+        Path child = Files.createDirectory(directory.resolve("child"));
+        Path alias = child.resolve("..").resolve(input.getFileName());
+
+        assertCaptureSourceAlias("--json", "input file", input.toString(),
+            "-o", output.toString(), "--json", alias.toString());
+        assertEquals("<p>input</p>", Files.readString(input));
+        assertFalse(Files.exists(output));
+    }
+
+    @Test
+    void captureOutputRefusesDirectInputAliasWithoutManifest(@TempDir Path directory) throws Exception {
+        Path input = directory.resolve("page.png");
+        Files.writeString(input, "<p>input</p>");
+
+        assertCaptureSourceAlias("-o", "input file", input.toString(), "-o", input.toString());
+        assertEquals("<p>input</p>", Files.readString(input));
+    }
+
+    @Test
+    void captureManifestRefusesSymlinkToInput(@TempDir Path directory) throws Exception {
+        Path input = directory.resolve("page.html");
+        Files.writeString(input, "<p>input</p>");
+        Path output = directory.resolve("capture.png");
+        Path sidecar = directory.resolve("capture.json");
+        try {
+            Files.createSymbolicLink(sidecar, input.getFileName());
+        } catch (UnsupportedOperationException | SecurityException | java.io.IOException unavailable) {
+            Assumptions.assumeTrue(false, "symbolic links unavailable for this test: " + unavailable);
+        }
+
+        assertCaptureSourceAlias("--json", "input file", input.toString(),
+            "-o", output.toString(), "--json", sidecar.toString());
+        assertTrue(Files.isSymbolicLink(sidecar));
+        assertEquals("<p>input</p>", Files.readString(input));
+        assertFalse(Files.exists(output));
+    }
+
+    @Test
+    void captureOutputRefusesHardLinkToAnEarlierEvalFile(@TempDir Path directory) throws Exception {
+        Path early = directory.resolve("first.js");
+        Path latest = directory.resolve("last.js");
+        Files.writeString(early, "'first'");
+        Files.writeString(latest, "'last'");
+        Path output = Files.createLink(directory.resolve("capture.png"), early);
+
+        assertCaptureSourceAlias("-o", "--eval-file", "https://example.invalid/",
+            "--eval-file", early.toString(), "--eval-file", latest.toString(), "-o", output.toString());
+        assertTrue(Files.isSameFile(early, output));
+        assertEquals("'first'", Files.readString(early));
+        assertEquals("'last'", Files.readString(latest));
+    }
+
+    @Test
+    void captureManifestRefusesEvalAliasInStdinMode(@TempDir Path directory) throws Exception {
+        Path eval = directory.resolve("eval.js");
+        Files.writeString(eval, "'value'");
+        Path output = directory.resolve("capture.png");
+        InputStream originalIn = System.in;
+        try {
+            System.setIn(new ByteArrayInputStream("<p>stdin</p>".getBytes(StandardCharsets.UTF_8)));
+            assertCaptureSourceAlias("--json", "--eval-file", "-", "--eval-file", eval.toString(),
+                "-o", output.toString(), "--json", eval.toString());
+        } finally {
+            System.setIn(originalIn);
+        }
+        assertEquals("'value'", Files.readString(eval));
+        assertFalse(Files.exists(output));
+    }
+
+    @Test
+    void distinctCapturePathsStillReachDiscoveryForUrlAndStdin(@TempDir Path directory) throws Exception {
+        Path eval = directory.resolve("eval.js");
+        Files.writeString(eval, "'value'");
+        Path output = directory.resolve("capture.png");
+        Path sidecar = directory.resolve("capture.json");
+        AtomicInteger lookups = new AtomicInteger();
+        Main.SessionLauncher originalLauncher = Main.sessionLauncherForTests;
+        InputStream originalIn = System.in;
+        Main.sessionLauncherForTests = unavailableBrowser(lookups);
+        try {
+            System.setIn(new ByteArrayInputStream("<p>stdin</p>".getBytes(StandardCharsets.UTF_8)));
+            for (String input : List.of("https://example.invalid/", "-")) {
+                Object[] result = runCapturingStderr(input, "--eval-file", eval.toString(),
+                    "-o", output.toString(), "--json", sidecar.toString());
+                assertEquals(3, result[0], (String) result[1]);
+            }
+        } finally {
+            System.setIn(originalIn);
+            Main.sessionLauncherForTests = originalLauncher;
+        }
+
+        assertEquals(2, lookups.get());
+        assertEquals("'value'", Files.readString(eval));
+        assertFalse(Files.exists(output));
+        assertFalse(Files.exists(sidecar));
+    }
+
+    private static void assertCaptureSourceAlias(String outputRole, String sourceRole, String... args)
+            throws Exception {
+        AtomicInteger lookups = new AtomicInteger();
+        Main.SessionLauncher originalLauncher = Main.sessionLauncherForTests;
+        Main.sessionLauncherForTests = unavailableBrowser(lookups);
+        try {
+            Object[] result = runCapturingStderr(args);
+            String errors = (String) result[1];
+            assertEquals(2, result[0], errors);
+            assertTrue(errors.contains(outputRole + " and " + sourceRole + " must name different files"),
+                errors);
+            assertEquals(0, lookups.get(), "aliases must be refused before browser discovery");
+        } finally {
+            Main.sessionLauncherForTests = originalLauncher;
+        }
+    }
+
+    private static Main.SessionLauncher unavailableBrowser(AtomicInteger lookups) {
+        return new Main.SessionLauncher() {
+            @Override public boolean available() {
+                lookups.incrementAndGet();
+                return false;
+            }
+
+            @Override public BrewShot launch(int width, int height, Integer dpr) {
+                throw new AssertionError("the unavailable browser must not be launched");
+            }
+        };
     }
 
     @Test
