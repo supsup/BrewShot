@@ -11,6 +11,7 @@ import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
 import java.util.Base64;
@@ -25,6 +26,8 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** CLI argument validation and scripted capture paths; receipt fixtures launch no real Chrome. */
 @Isolated("Scripted Main launch, process and stderr seams are restored before other tests run")
@@ -446,6 +449,7 @@ class MainCliTest {
         final LinkedBlockingQueue<BrewShot.InboxMessage> inbox = new LinkedBlockingQueue<>(65);
         final BrewShot.Accumulator listener = new BrewShot.Accumulator(inbox, 1 << 20, 64);
         int navigations, captures;
+        String navigatedUrl;
         boolean waitPredicateReady;
         int waitPolls;
         boolean closed;
@@ -480,7 +484,11 @@ class MainCliTest {
             String method = String.valueOf(sent.get("method"));
             Object result;
             switch (method) {
-                case "Page.navigate" -> { navigations++; result = Map.of("frameId", "main"); }
+                case "Page.navigate" -> {
+                    navigations++;
+                    navigatedUrl = String.valueOf(MiniJson.get(sent, "params.url"));
+                    result = Map.of("frameId", "main");
+                }
                 case "Runtime.evaluate" -> {
                     String expression = String.valueOf(MiniJson.get(sent, "params.expression"));
                     Object value;
@@ -884,6 +892,83 @@ class MainCliTest {
     }
 
     @Test
+    void captureRefusesOutputAliasesToLocalFileUris(@TempDir Path directory) throws Exception {
+        Path input = directory.resolve("capture source.png");
+        Path output = directory.resolve("capture.png");
+        String html = "<p>input</p>";
+        Files.writeString(input, html);
+        String uri = input.toUri().toASCIIString();
+        String localhostUri = "file://localhost" + input.toUri().getRawPath();
+
+        assertCaptureSourceAlias("-o", "file URI input", uri + "?view=full#top",
+            "-o", input.toString());
+        assertCaptureSourceAlias("--json", "file URI input", localhostUri + "#top",
+            "-o", output.toString(), "--json", input.toString());
+
+        assertEquals(html, Files.readString(input));
+        assertFalse(Files.exists(output));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "--header-file, 'X-Fixture: fixture-only-value'",
+        "--cookie-file, 'session=fixture-only-value'"
+    })
+    void captureProtectsEarlierAuthFilesAgainstBothOutputRoles(
+            String flag, String contents, @TempDir Path directory) throws Exception {
+        Path input = ownerOnlyFixture(directory.resolve("first.png"), contents);
+        Path later = ownerOnlyFixture(directory.resolve("later.txt"), contents);
+        Path output = directory.resolve("capture.png");
+        String url = "https://example.invalid/";
+
+        String artifactRefusal = assertCaptureSourceAlias("-o", flag, url,
+            flag, input.toString(), flag, later.toString(), "-o", input.toString());
+        String manifestRefusal = assertCaptureSourceAlias("--json", flag, url,
+            flag, input.toString(), flag, later.toString(), "-o", output.toString(),
+            "--json", input.toString());
+
+        assertFalse(artifactRefusal.contains("fixture-only-value"));
+        assertFalse(manifestRefusal.contains("fixture-only-value"));
+        assertEquals(contents, Files.readString(input));
+        assertEquals(contents, Files.readString(later));
+        assertFalse(Files.exists(output));
+    }
+
+    @Test
+    void distinctLocalFileUriAndAuthFilesStillCapture(@TempDir Path directory) throws Exception {
+        Path input = Files.writeString(directory.resolve("local page.html"), "<p>input</p>");
+        Path headers = ownerOnlyFixture(directory.resolve("headers.txt"), "X-Fixture: header-value");
+        Path cookies = ownerOnlyFixture(directory.resolve("cookies.txt"), "session=cookie-value");
+        Path output = directory.resolve("capture.png");
+        Path sidecar = directory.resolve("capture.json");
+        String url = input.toUri().toASCIIString() + "?view=full#top";
+        ReceiptScript script = new ReceiptScript(output, false);
+
+        ReceiptRun run = runReceiptArgs(List.of(url, "--size", "640x480", "--settle", "1",
+            "-o", output.toString(), "--json", sidecar.toString(),
+            "--header-file", headers.toString(), "--cookie-file", cookies.toString()),
+            script, directory, 91);
+
+        assertNull(run.failure());
+        assertEquals(Integer.valueOf(0), run.code());
+        assertEquals(url, script.navigatedUrl);
+        assertEquals(1, script.captures);
+        assertTrue(Files.isRegularFile(output));
+        assertEquals("<p>input</p>", Files.readString(input));
+        assertEquals("X-Fixture: header-value", Files.readString(headers));
+        assertEquals("session=cookie-value", Files.readString(cookies));
+        String manifest = Files.readString(sidecar);
+        assertFalse(manifest.contains("header-value"));
+        assertFalse(manifest.contains("cookie-value"));
+    }
+
+    private static Path ownerOnlyFixture(Path path, String text) throws java.io.IOException {
+        Files.createFile(path,
+            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        return Files.writeString(path, text);
+    }
+
+    @Test
     void distinctCapturePathsStillReachDiscoveryForUrlAndStdin(@TempDir Path directory) throws Exception {
         Path eval = directory.resolve("eval.js");
         Files.writeString(eval, "'value'");
@@ -911,7 +996,7 @@ class MainCliTest {
         assertFalse(Files.exists(sidecar));
     }
 
-    private static void assertCaptureSourceAlias(String outputRole, String sourceRole, String... args)
+    private static String assertCaptureSourceAlias(String outputRole, String sourceRole, String... args)
             throws Exception {
         AtomicInteger lookups = new AtomicInteger();
         Main.SessionLauncher originalLauncher = Main.sessionLauncherForTests;
@@ -923,6 +1008,7 @@ class MainCliTest {
             assertTrue(errors.contains(outputRole + " and " + sourceRole + " must name different files"),
                 errors);
             assertEquals(0, lookups.get(), "aliases must be refused before browser discovery");
+            return errors;
         } finally {
             Main.sessionLauncherForTests = originalLauncher;
         }
