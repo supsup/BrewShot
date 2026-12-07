@@ -1535,21 +1535,25 @@ public final class Main {
         if (!input.startsWith("file://")) {
             return null;
         }
-        URI uri;
+        // Match the browser's handling of whitespace for the path comparison.
+        // Query and fragment can stay in the original navigation URL.
+        String address = input.trim().replace("\t", "").split("[?#]", 2)[0];
         try {
-            uri = URI.create(input.replace(" ", "%20"));
-        } catch (IllegalArgumentException malformedUri) {
-            return null;
+            URI uri = URI.create(address.replace(" ", "%20"));
+            String authority = uri.getAuthority();
+            String rawPath = uri.getRawPath();
+            if (authority != null && !"localhost".equalsIgnoreCase(authority)) {
+                if (!authority.matches("[A-Za-z]:")) {
+                    return null;
+                }
+                // A file URL can put a Windows drive letter where a host normally goes.
+                rawPath = "/" + authority + rawPath;
+            }
+            return Path.of(URI.create("file://" + rawPath));
+        } catch (IllegalArgumentException invalidPath) {
+            throw new IllegalArgumentException(
+                "file URI input must use an absolute file URL with an escaped path");
         }
-        String authority = uri.getAuthority();
-        String rawPath = uri.getRawPath();
-        if ((authority != null && !"localhost".equalsIgnoreCase(authority))
-                || rawPath == null || rawPath.isEmpty()) {
-            return null;
-        }
-        // Leave query and fragment out of the path check. Path.of decodes the URI
-        // using the local filesystem's rules, including Windows drive paths.
-        return Path.of(URI.create("file://" + rawPath));
     }
 
     private static void requireDistinctPaths(

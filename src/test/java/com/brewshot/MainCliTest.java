@@ -902,11 +902,25 @@ class MainCliTest {
 
         assertCaptureSourceAlias("-o", "file URI input", uri + "?view=full#top",
             "-o", input.toString());
+        assertCaptureSourceAlias("-o", "file URI input", uri + " ", "-o", input.toString());
         assertCaptureSourceAlias("--json", "file URI input", localhostUri + "#top",
             "-o", output.toString(), "--json", input.toString());
 
         assertEquals(html, Files.readString(input));
         assertFalse(Files.exists(output));
+    }
+
+    @Test
+    void invalidLocalFileUriRefusesBeforeBrowserDiscovery(@TempDir Path directory) throws Exception {
+        String prefix = directory.toUri().toASCIIString();
+        String html = "<p>input</p>";
+        for (String filename : List.of("page[1].png", "page%.png")) {
+            Path input = Files.writeString(directory.resolve(filename), html);
+            assertCapturePreflightRefusal(
+                "file URI input must use an absolute file URL with an escaped path",
+                prefix + filename, "-o", input.toString());
+            assertEquals(html, Files.readString(input));
+        }
     }
 
     @ParameterizedTest
@@ -998,6 +1012,12 @@ class MainCliTest {
 
     private static String assertCaptureSourceAlias(String outputRole, String sourceRole, String... args)
             throws Exception {
+        return assertCapturePreflightRefusal(
+            outputRole + " and " + sourceRole + " must name different files", args);
+    }
+
+    private static String assertCapturePreflightRefusal(String message, String... args)
+            throws Exception {
         AtomicInteger lookups = new AtomicInteger();
         Main.SessionLauncher originalLauncher = Main.sessionLauncherForTests;
         Main.sessionLauncherForTests = unavailableBrowser(lookups);
@@ -1005,9 +1025,8 @@ class MainCliTest {
             Object[] result = runCapturingStderr(args);
             String errors = (String) result[1];
             assertEquals(2, result[0], errors);
-            assertTrue(errors.contains(outputRole + " and " + sourceRole + " must name different files"),
-                errors);
-            assertEquals(0, lookups.get(), "aliases must be refused before browser discovery");
+            assertTrue(errors.contains(message), errors);
+            assertEquals(0, lookups.get(), "preflight must refuse before browser discovery");
             return errors;
         } finally {
             Main.sessionLauncherForTests = originalLauncher;
