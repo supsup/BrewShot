@@ -1,5 +1,6 @@
 package com.brewshot;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -422,12 +423,27 @@ public final class Main {
         else { return err("not a URL, an existing file, or '-': " + input); }
 
         try {
-            Path inputFile = mode.equals("file") ? Path.of(input) : null;
-            requireDistinctPaths("-o", out, "input file", inputFile);
-            requireDistinctPaths("--json", jsonManifest, "input file", inputFile);
+            java.util.List<NamedPath> sources = new java.util.ArrayList<>();
+            if (mode.equals("file")) {
+                sources.add(new NamedPath("input file", Path.of(input)));
+            } else if (mode.equals("url")) {
+                Path fileUriPath = localFileUriPath(input);
+                if (fileUriPath != null) {
+                    sources.add(new NamedPath("file URI input", fileUriPath));
+                }
+            }
             for (Path evalFile : evalFiles) {
-                requireDistinctPaths("-o", out, "--eval-file", evalFile);
-                requireDistinctPaths("--json", jsonManifest, "--eval-file", evalFile);
+                sources.add(new NamedPath("--eval-file", evalFile));
+            }
+            for (Path headerFile : headerFiles) {
+                sources.add(new NamedPath("--header-file", headerFile));
+            }
+            for (Path cookieFile : cookieFiles) {
+                sources.add(new NamedPath("--cookie-file", cookieFile));
+            }
+            for (NamedPath source : sources) {
+                requireDistinctPaths("-o", out, source.role(), source.path());
+                requireDistinctPaths("--json", jsonManifest, source.role(), source.path());
             }
         } catch (IllegalArgumentException | java.io.IOException aliasFailure) {
             return err(aliasFailure.getMessage());
@@ -1512,6 +1528,32 @@ public final class Main {
             throw new IllegalArgumentException(flag + " wants a number, got: " + v);
         }
         return Validation.finiteRange(flag, d, min, max);
+    }
+
+    /** Resolve the local path for the alias check. Chrome still receives the original URL. */
+    private static Path localFileUriPath(String input) {
+        if (!input.startsWith("file://")) {
+            return null;
+        }
+        // Match the browser's handling of whitespace for the path comparison.
+        // Query and fragment can stay in the original navigation URL.
+        String address = input.trim().replace("\t", "").split("[?#]", 2)[0];
+        try {
+            URI uri = URI.create(address.replace(" ", "%20"));
+            String authority = uri.getAuthority();
+            String rawPath = uri.getRawPath();
+            if (authority != null && !"localhost".equalsIgnoreCase(authority)) {
+                if (!authority.matches("[A-Za-z]:")) {
+                    return null;
+                }
+                // A file URL can put a Windows drive letter where a host normally goes.
+                rawPath = "/" + authority + rawPath;
+            }
+            return Path.of(URI.create("file://" + rawPath));
+        } catch (IllegalArgumentException invalidPath) {
+            throw new IllegalArgumentException(
+                "file URI input must use an absolute file URL with an escaped path");
+        }
     }
 
     private static void requireDistinctPaths(
