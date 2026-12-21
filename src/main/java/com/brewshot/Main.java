@@ -227,8 +227,9 @@ public final class Main {
                         width = DEFAULT_VIEWPORT_WIDTH;
                         height = DEFAULT_VIEWPORT_HEIGHT;
                     } else {
-                        String[] wh = size.split("x");
-                        if (wh.length != 2) {
+                        // One extra slot exposes even a trailing separator, as in 640x480x.
+                        String[] wh = size.split("x", 3);
+                        if (wh.length != 2 || wh[1].isEmpty()) {
                             return err("--size wants WxH, e.g. 1440x1000, or auto (a local .svg)");
                         }
                         width = posInt("--size width", wh[0]);
@@ -735,8 +736,8 @@ public final class Main {
                     // byte-faithful comparisons (every ignored pixel is counted either way).
                     case "--pixel-exact" -> ignoreAntialiasing = false;
                     case "--mask" -> {
-                        String[] p = requireValue(args, ++i).split(",");
-                        if (p.length != 4) { return err("--mask wants x,y,w,h"); }
+                        String[] p = requireValue(args, ++i).split(",", 5);
+                        if (p.length != 4 || p[3].isEmpty()) { return err("--mask wants x,y,w,h"); }
                         masks.add(new int[] {intValue("--mask x", p[0].trim()),
                             intValue("--mask y", p[1].trim()),
                             posInt("--mask w", p[2].trim()), posInt("--mask h", p[3].trim())});

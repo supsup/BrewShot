@@ -771,8 +771,10 @@ class MainCliTest {
         // A later --help succeeds only if parsing got past the value. No Chrome or input needed.
         assertEquals(0, runCapturingStderr("--size", "640x480", "--help")[0]);
         assertEquals(0, runCapturingStderr("--size=auto", "--help")[0]);
-        for (String[] args : List.of(new String[] {"--size", "640x480x", "--help"},
-                                     new String[] {"--size=640x480xx", "--help"})) {
+        for (String[] args : List.of(
+                new String[] {"--size", "640x480x", "--help"},
+                new String[] {"--size=640x480xx", "--help"},
+                new String[] {"--size", "640x", "--help"})) {
             Object[] result = runCapturingStderr(args);
             assertEquals(2, result[0]);
             assertTrue(((String) result[1]).contains("--size wants WxH"), (String) result[1]);
@@ -782,8 +784,10 @@ class MainCliTest {
     @Test
     void maskRejectsTrailingSeparatorsBeforeImageReads() throws Exception {
         assertEquals(0, runCapturingStderr("diff", "--mask=0, 0, 8, 9", "--help")[0]);
-        for (String[] args : List.of(new String[] {"diff", "--mask", "0,0,8,9,", "--help"},
-                                     new String[] {"diff", "--mask=0,0,8,9,,", "--help"})) {
+        for (String[] args : List.of(
+                new String[] {"diff", "--mask", "0,0,8,9,", "--help"},
+                new String[] {"diff", "--mask=0,0,8,9,,", "--help"},
+                new String[] {"diff", "--mask", "0,0,8,", "--help"})) {
             Object[] result = runCapturingStderr(args);
             assertEquals(2, result[0]);
             assertTrue(((String) result[1]).contains("--mask wants x,y,w,h"), (String) result[1]);
