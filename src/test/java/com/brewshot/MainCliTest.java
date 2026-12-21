@@ -767,6 +767,30 @@ class MainCliTest {
     }
 
     @Test
+    void sizeRejectsTrailingSeparatorsBeforeCapture() throws Exception {
+        // A later --help succeeds only if parsing got past the value. No Chrome or input needed.
+        assertEquals(0, runCapturingStderr("--size", "640x480", "--help")[0]);
+        assertEquals(0, runCapturingStderr("--size=auto", "--help")[0]);
+        for (String[] args : List.of(new String[] {"--size", "640x480x", "--help"},
+                                     new String[] {"--size=640x480xx", "--help"})) {
+            Object[] result = runCapturingStderr(args);
+            assertEquals(2, result[0]);
+            assertTrue(((String) result[1]).contains("--size wants WxH"), (String) result[1]);
+        }
+    }
+
+    @Test
+    void maskRejectsTrailingSeparatorsBeforeImageReads() throws Exception {
+        assertEquals(0, runCapturingStderr("diff", "--mask=0, 0, 8, 9", "--help")[0]);
+        for (String[] args : List.of(new String[] {"diff", "--mask", "0,0,8,9,", "--help"},
+                                     new String[] {"diff", "--mask=0,0,8,9,,", "--help"})) {
+            Object[] result = runCapturingStderr(args);
+            assertEquals(2, result[0]);
+            assertTrue(((String) result[1]).contains("--mask wants x,y,w,h"), (String) result[1]);
+        }
+    }
+
+    @Test
     void positiveParserNamesActuallyRejectZeroAndNegativeValues() throws Exception {
         assertEquals(2, Main.run(new String[] {"--size", "0x100", "https://example.com"}));
         assertEquals(2, Main.run(new String[] {"--size", "100x-1", "https://example.com"}));
