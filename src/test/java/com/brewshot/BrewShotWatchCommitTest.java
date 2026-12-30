@@ -3,6 +3,7 @@ package com.brewshot;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -11,6 +12,37 @@ import static org.junit.jupiter.api.Assertions.*;
 class BrewShotWatchCommitTest {
     @TempDir Path directory;
     private static final String JOB = "a".repeat(32), SOURCE = "b".repeat(64);
+
+    private Path recordGif(String job, String bytes) throws Exception {
+        Path capture = Files.writeString(directory.resolve(job), bytes);
+        return new BrewShotWatchCommit(directory, job, SOURCE).record(capture, ".gif");
+    }
+
+    @Test void equalBytesFromAnotherClaimLeaveTheOriginalLinkInPlace() throws Exception {
+        Path first = recordGif(JOB, "frame A");
+        Path replay = recordGif("c".repeat(32), "frame A");
+        assertFalse(Files.isSameFile(first, replay));
+        Path output = directory.resolve("job.gif");
+        BrewShotWatchCommit.publish(first, output);
+        BrewShotWatchCommit.publish(replay, output);
+        assertTrue(Files.isRegularFile(output, LinkOption.NOFOLLOW_LINKS));
+        assertTrue(Files.isSameFile(first, output));
+        assertFalse(Files.isSameFile(replay, output));
+        assertEquals("frame A", Files.readString(output));
+    }
+
+    @Test void sameSizeDifferentBytesFromAnotherClaimCannotReplaceTheOriginal() throws Exception {
+        Path first = recordGif(JOB, "frame A");
+        Path different = recordGif("c".repeat(32), "frame B");
+        assertEquals(Files.size(first), Files.size(different));
+        Path output = directory.resolve("job.gif");
+        BrewShotWatchCommit.publish(first, output);
+        assertThrows(BrewShotWatchCommit.Collision.class,
+            () -> BrewShotWatchCommit.publish(different, output));
+        assertTrue(Files.isRegularFile(output, LinkOption.NOFOLLOW_LINKS));
+        assertTrue(Files.isSameFile(first, output));
+        assertEquals("frame A", Files.readString(output));
+    }
 
     @Test void restartAfterPublicationReusesOriginalImageEvenWhenNewRecordingDiffers() throws Exception {
         Path first = Files.writeString(directory.resolve("first"), "first complete capture");

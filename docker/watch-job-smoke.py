@@ -22,6 +22,21 @@ def docker(*args, check=True):
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
 
 
+def report_docker(label, *args):
+    """Keep failure diagnostics separate from binary reads."""
+    try:
+        result = subprocess.run(["docker", *args], timeout=5,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        status, stdout, stderr = result.returncode, result.stdout, result.stderr
+    except subprocess.TimeoutExpired as exc:
+        status, stdout, stderr = "timeout", exc.stdout or b"", exc.stderr or b""
+    except OSError as exc:
+        print(f"{label} unavailable: {str(exc)[:512]!r}", file=sys.stderr)
+        return
+    print(f"{label} status={status} stdout={stdout[-4096:]!r} "
+          f"stderr={stderr[-4096:]!r}", file=sys.stderr)
+
+
 def gif_info(data):
     """Independent structural reader; distinct encoded images, not a pixel verdict."""
     assert data[:6] in (b"GIF87a", b"GIF89a")
@@ -208,8 +223,20 @@ def main():
 
         step = "no replacement on same-name GIF resend"
         before = hashlib.sha256(gif).hexdigest()
-        submit("bundle.brewshot.zip", package)
+        # Fresh claims may publish identical bytes. Change geometry so the
+        # two GIFs must differ regardless of the page's animation timing.
+        resend = bundle({**job, "capture": {**job["capture"], "scale": 1}})
+        submit("bundle.brewshot.zip", resend)
         wait("in/failed/bundle.brewshot.zip")
+        assert read_output("bundle.brewshot.zip.error.txt") == b"BrewShot watch job failed: output-collision.\n"
+        assert docker("exec", names[0], "cat", "/brewshot/input/finished/bundle.brewshot.zip") == package
+        assert docker("exec", names[0], "cat", "/brewshot/input/failed/bundle.brewshot.zip") == resend
+        # Inspect the actual retained decision for this ZIP before recovery.
+        resend_hash = hashlib.sha256(resend).hexdigest()
+        chosen = docker("exec", names[0], "/bin/sh", "-ec",
+                        f"set -- /brewshot/output/.brewshot-state/*/{resend_hash}.decision; "
+                        'test "$#" -eq 1; test -f "$1"; cat "$1"')
+        assert gif_info(chosen)[:3] == (128, 100, 4)
         assert hashlib.sha256(read_output("bundle.brewshot.zip.gif")).hexdigest() == before
 
         step = "restart recovery and two-worker single-job convergence"
@@ -273,7 +300,16 @@ def main():
     except Exception:
         print(f"watch job smoke: FAILED during {step}", file=sys.stderr)
         for name in started:
-            print(docker("logs", name, check=False).decode(errors="replace"), file=sys.stderr)
+            report_docker(f"{name} logs", "logs", "--tail", "40", name)
+        if started:
+            # Only this fixture's filenames, including alternate terminal paths.
+            report_docker("bundle paths", "exec", started[0], "/bin/sh", "-c",
+                          "cd /brewshot/input || exit 1; "
+                          "for file in bundle.brewshot.zip processing/*/bundle.brewshot.zip "
+                          "finished/bundle.brewshot.zip failed/bundle.brewshot.zip "
+                          "failed/pending/*/bundle.brewshot.zip finished/collisions/*/bundle.brewshot.zip "
+                          "failed/collisions/*/bundle.brewshot.zip; "
+                          'do if test -f "$file"; then echo "$file"; fi; done')
         raise
     finally:
         server.shutdown()
