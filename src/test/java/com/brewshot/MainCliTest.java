@@ -709,6 +709,16 @@ class MainCliTest {
                 Object[] diff = runCapturingStderr("diff", png.toString(), png.toString());
                 assertEquals(2, diff[0], key + "=" + bad + ": " + diff[1]);
                 assertTrue(((String) diff[1]).contains(key), (String) diff[1]);
+                assertCapturePreflightRefusal(key, "verify", "--manifest",
+                    directory.resolve("absent.json").toString(), "--check");
+                assertTrue(org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                    () -> {
+                        if (key.startsWith("brewshot.gif.")) {
+                            GifWriter.enforceDecodeBounds(List.of(Files.readAllBytes(png)));
+                        } else {
+                            BrewShot.launch(10, 10);
+                        }
+                    }).getMessage().contains(key), "the library names it as well");
             }
             System.setProperty(key, " 5000 ");
             assertEquals(0, Main.run(new String[] {"diff", png.toString(), png.toString()}),
@@ -730,6 +740,22 @@ class MainCliTest {
     }
 
     @Test
+    void anImageAxisLimitAboveTheIntRangeIsAGoodLimit(@TempDir Path directory) throws Exception {
+        Path png = directory.resolve("a.png");
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(4, 4,
+            java.awt.image.BufferedImage.TYPE_INT_RGB), "png", png.toFile());
+        String key = "brewshot.maxImageDimension";
+        String prior = System.getProperty(key);
+        try {
+            System.setProperty(key, "3000000000");
+            assertEquals(0, Main.run(new String[] {"diff", png.toString(), png.toString()}));
+            BrewShot.enforceCaptureBounds(Files.readAllBytes(png));
+        } finally {
+            if (prior == null) { System.clearProperty(key); } else { System.setProperty(key, prior); }
+        }
+    }
+
+    @Test
     void clipPaddingWithoutAClipIsRefused(@TempDir Path directory) throws Exception {
         String page = Files.writeString(directory.resolve("page.html"), "<p>input</p>").toString();
         String out = directory.resolve("shot.png").toString();
@@ -737,6 +763,10 @@ class MainCliTest {
         assertCapturePreflightRefusal("--clip-padding widens a clip", page, "--clip-padding", "0", "-o", out);
         assertCapturePreflightRefusal("--clip-padding widens a clip", page, "--clip-padding", "4",
             "--scale", "2", "-o", out);
+        assertCapturePreflightRefusal("--clip-padding is still-shot only", page, "--gif", "2",
+            "--clip-padding", "0", "-o", directory.resolve("film.gif").toString());
+        assertCapturePreflightRefusal("clip/scale flags are raster-only", page,
+            "--clip-padding", "0", "-o", directory.resolve("page.pdf").toString());
         for (String[] clip : new String[][] {
                 {"--clip-selector", "p"}, {"--clip-js", "({x:0,y:0,w:1,h:1})"}}) {
             assertCapturePreflightRefusal("not a URL, an existing file",

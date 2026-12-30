@@ -78,14 +78,12 @@ final class GifWriter {
     /** Default decoded-raster accounting ceiling (Σ w*h*4), 512 MiB. */
     static final long DEFAULT_MAX_DECODED_BYTES = 536_870_912L;
 
-    private static int maxFrameDimension() {
-        return BrewShot.boundedPositiveIntProp("brewshot.gif.maxFrameDimension",
-            DEFAULT_MAX_FRAME_DIMENSION, Integer.MAX_VALUE);
+    private static long maxFrameDimension() {
+        return BrewShot.positiveLongProp("brewshot.gif.maxFrameDimension", DEFAULT_MAX_FRAME_DIMENSION);
     }
 
-    private static int maxFrames() {
-        return BrewShot.boundedPositiveIntProp("brewshot.gif.maxFrames",
-            DEFAULT_MAX_FRAMES, Integer.MAX_VALUE);
+    private static long maxFrames() {
+        return BrewShot.positiveLongProp("brewshot.gif.maxFrames", DEFAULT_MAX_FRAMES);
     }
 
     private static long maxDecodedBytes() {
@@ -121,12 +119,12 @@ final class GifWriter {
      * defect.</p>
      */
     static void enforceDecodeBounds(List<byte[]> pngFrames) throws IOException {
-        int frameLimit = maxFrames();
+        long frameLimit = maxFrames();
         if (pngFrames.size() > frameLimit) {
             throw new IOException("gif refused: " + pngFrames.size()
                 + " frames exceeds the limit " + frameLimit + " (brewshot.gif.maxFrames)");
         }
-        int maxDim = maxFrameDimension();
+        long maxDim = maxFrameDimension();
         long maxDecoded = maxDecodedBytes();
         long decoded = 0;
         for (int i = 0; i < pngFrames.size(); i++) {

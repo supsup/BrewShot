@@ -381,7 +381,7 @@ public final class Main {
                 return err("--clip-selector/--clip-js are still-shot flags — film an element with "
                     + "--gif-element SEL instead");
             }
-            if (clipPadding != 0) {
+            if (clipPaddingSet) {
                 return err("--clip-padding is still-shot only (the GIF recorders film the exact "
                     + "element/page box)");
             }
@@ -411,7 +411,7 @@ public final class Main {
         // FIRST, so they would be silently ignored — a full-page PDF where the caller asked for a
         // crop. BrewShot output is review evidence, so refuse LOUDLY (exit 2) rather than emit a
         // silently-wrong artifact (Fix review, brewshot 99 F1).
-        if (pdfOut && (clipSelector != null || clipJs != null || scale != 1.0 || clipPadding != 0)) {
+        if (pdfOut && (clipSelector != null || clipJs != null || scale != 1.0 || clipPaddingSet)) {
             return err("clip/scale flags are raster-only and cannot apply to a .pdf output "
                 + "(PDF is paged, not clipped) — drop --clip-selector/--clip-js/--scale/--clip-padding, "
                 + "or write a raster format (.png/.jpg/.jpeg)");
@@ -710,6 +710,7 @@ public final class Main {
                     }
                 }
             }
+            requireValidLimits();
         } catch (IllegalArgumentException invalid) {
             return err(invalid.getMessage());
         }
@@ -1864,7 +1865,7 @@ public final class Main {
                            once, exit 1 if nothing matches); composes with --scale
               --version    print the version and exit
 
-            JVM resource ceilings (-D); a value that is no positive whole number exits 2:
+            JVM resource ceilings (-D); no positive whole number in range: exit 2
               brewshot.maxCdpMessageBytes  exact UTF-8 bytes per complete CDP message
               brewshot.maxInboxMessages / brewshot.maxInboxBytes
                            undrained message count / exact retained UTF-8 bytes

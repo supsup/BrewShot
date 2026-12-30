@@ -316,7 +316,7 @@ public final class BrewShot implements AutoCloseable {
     /** Default per-log retained-byte budget for console/error text, 1 MB. -Dbrewshot.maxConsoleBytes. */
     static final long DEFAULT_MAX_CONSOLE_BYTES = 1_048_576L;
 
-    static int boundedPositiveIntProp(String key, int dflt, int max) {
+    private static int boundedPositiveIntProp(String key, int dflt, int max) {
         String raw = System.getProperty(key);
         if (raw == null) { return dflt; }
         int value;
@@ -352,9 +352,8 @@ public final class BrewShot implements AutoCloseable {
             key + " must be " + expected + "; got \"" + raw + "\"");
     }
 
-    private static int maxImageDimension() {
-        return boundedPositiveIntProp("brewshot.maxImageDimension",
-            DEFAULT_MAX_IMAGE_DIMENSION, Integer.MAX_VALUE);
+    private static long maxImageDimension() {
+        return positiveLongProp("brewshot.maxImageDimension", DEFAULT_MAX_IMAGE_DIMENSION);
     }
 
     private static long maxImagePixels() {
@@ -415,7 +414,7 @@ public final class BrewShot implements AutoCloseable {
      * must not admit. Package-private for browser-free unit testing.
      */
     static void enforceCaptureBounds(byte[] imageBytes) {
-        int maxDim = maxImageDimension();
+        long maxDim = maxImageDimension();
         long maxPixels = maxImagePixels();
         int[] wh = readImageHeaderDimensions(imageBytes);
         if (wh == null) {
@@ -1693,6 +1692,7 @@ public final class BrewShot implements AutoCloseable {
             Validation.intRange("device pixel ratio", devicePixelRatio, 1, 4);
         }
         Objects.requireNonNull(environmentOverrides, "environmentOverrides");
+        requireValidLimits();
         String bin = findChrome();
         if (bin == null) { throw new IllegalStateException("no Chrome binary found"); }
         String refusal = launchContextRefusal(
@@ -1811,7 +1811,6 @@ public final class BrewShot implements AutoCloseable {
         BrewShot c = null;
         try {
             // Validate every configured bound before allocating or contacting Chrome.
-            requireValidLimits();
             int inboxCap = maxInboxMessages();
             long maxMessageBytes = maxCdpMessageBytes();
             long maxRetainedBytes = maxInboxBytes();
