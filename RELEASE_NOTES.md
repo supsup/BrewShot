@@ -11,7 +11,8 @@
   from the GIF writer for its three limits.
   Two inputs on one command line are refused as well: before, the last one won without a word. A switch
   that takes no value counts here too: `--reduced-motion=true page.html` was read as two inputs and
-  happened to work; write `--reduced-motion page.html`. And
+  happened to work; write `--reduced-motion page.html`. The same goes for `--artifact-sha256 false
+  page.html`; write `--artifact-sha256=false page.html`. And
   `--clip-padding` needs `--clip-selector` or `--clip-js`; without one it was ignored.
 
 - **CLI dimensions and masks.** BrewShot now rejects extra separators in

@@ -74,8 +74,8 @@ For capture, `--artifact-sha256=true` also enables the receipt;
 `--artifact-sha256=false` disables it and needs no `--json`. Values must be
 attached and exactly lowercase `true` or `false`; empty or other attached values
 are usage errors before browser work or output writes. Repeated occurrences use
-the last value. A separate word such as `false` remains a positional input,
-not a flag value. Other boolean flags and `diff`/`verify` keep their existing
+the last value. A separate word such as `false` is an input, not a flag value,
+so with a page beside it the capture is refused for having two inputs. Other boolean flags and `diff`/`verify` keep their existing
 argument behavior.
 
 A value-taking capture option consumes its next token whole, even if that token

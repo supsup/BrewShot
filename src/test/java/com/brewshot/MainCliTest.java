@@ -364,23 +364,18 @@ class MainCliTest {
     }
 
     @Test
-    void disabledReceiptNeedsNoJsonAndSeparateBooleanWordsRemainPositional(
+    void disabledReceiptNeedsNoJsonAndASeparateBooleanWordIsASecondInput(
             @TempDir Path directory) throws Exception {
         for (String word : List.of("true", "false")) {
-            // A bare flag must not consume the following word as its boolean value.
-            // The existing last-positional-input rule then chooses the final URL.
+            // A bare flag must not consume the following word as its boolean value: the word is
+            // an input, so the URL after it is a second one and the capture is refused.
             Path venue = Files.createDirectory(directory.resolve(word));
             Path out = venue.resolve("capture.png"), json = venue.resolve("capture.json");
-            ReceiptScript script = new ReceiptScript(out, false);
-            ReceiptRun run = runReceiptArgs(new ArrayList<>(List.of("--artifact-sha256", word,
+            assertCapturePreflightRefusal("more than one input", "--artifact-sha256", word,
                 "https://example.invalid/receipt", "--size", "640x480", "--settle", "1",
-                "-o", out.toString(), "--json", json.toString())), script, venue, 200);
-            assertNull(run.failure());
-            assertEquals(Integer.valueOf(0), run.code());
-            @SuppressWarnings("unchecked")
-            Map<String, Object> root = (Map<String, Object>) MiniJson.parse(Files.readString(json));
-            assertEquals("https://example.invalid/receipt", root.get("input"));
-            assertEquals(ArtifactWriterTest.receiptHash(script.png), root.get("outSha256"));
+                "-o", out.toString(), "--json", json.toString());
+            assertFalse(Files.exists(out));
+            assertFalse(Files.exists(json));
         }
         Path venue = Files.createDirectory(directory.resolve("no-json"));
         Path out = venue.resolve("capture.png");
