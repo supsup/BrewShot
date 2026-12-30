@@ -1810,7 +1810,7 @@ public final class BrewShot implements AutoCloseable {
         WebSocket socket = null;
         BrewShot c = null;
         try {
-            // Validate every configured bound before allocating or contacting Chrome.
+            // The three bounds of the CDP inbox, before it is allocated and before the socket is opened.
             int inboxCap = maxInboxMessages();
             long maxMessageBytes = maxCdpMessageBytes();
             long maxRetainedBytes = maxInboxBytes();

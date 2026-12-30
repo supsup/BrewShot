@@ -75,7 +75,7 @@ final class GifWriter {
     static final int DEFAULT_MAX_FRAME_DIMENSION = 4096;
     /** Default max number of frames in one GIF. -Dbrewshot.gif.maxFrames. */
     static final int DEFAULT_MAX_FRAMES = 1000;
-    /** Default decoded-raster accounting ceiling (Σ w*h*4), 512 MiB. */
+    /** Default decoded-raster accounting ceiling (Σ w*h*bytes per pixel), 512 MiB. */
     static final long DEFAULT_MAX_DECODED_BYTES = 536_870_912L;
 
     private static long maxFrameDimension() {

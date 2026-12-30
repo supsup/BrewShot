@@ -75,8 +75,9 @@ For capture, `--artifact-sha256=true` also enables the receipt;
 attached and exactly lowercase `true` or `false`; empty or other attached values
 are usage errors before browser work or output writes. Repeated occurrences use
 the last value. A separate word such as `false` is an input, not a flag value,
-so with a page beside it the capture is refused for having two inputs. Other boolean flags and `diff`/`verify` keep their existing
-argument behavior.
+so with a page beside it the capture is refused for having two inputs. Other
+boolean flags take no value either; an attached one such as `=true` is read as an
+input. `diff` and `verify` keep their existing argument behavior.
 
 A value-taking capture option consumes its next token whole, even if that token
 starts with `--artifact-sha256=`. For example, `--settle --artifact-sha256=false`
@@ -1095,13 +1096,14 @@ Resource controls, each a separate axis:
   `-Dbrewshot.gif.maxFrames` (default 1000),
   `-Dbrewshot.gif.maxFrameDimension` (default 4096/axis), and
   `-Dbrewshot.gif.maxDecodedBytes` (default 512 MiB) inspect frame headers and
-  bound `Σ width * height * 4`. The last value is a raster accounting proxy, not
-  total encoder heap: compressed frames, Java objects, palette/index buffers,
-  and encoder state are additional.
+  bound `Σ width * height * bytes per pixel`. The bytes per pixel come from the type
+  in each frame's header; a type that cannot be read is charged the worst case. The
+  last value is a raster accounting proxy, not total encoder heap: compressed frames,
+  Java objects, palette/index buffers, and encoder state are additional.
 - **A limit with a typing error is refused** — every `-Dbrewshot.*` limit wants a positive whole
-  number. Anything else is refused by name, on the command line with **exit 2** before Chrome is
-  looked for and in the library with an `IllegalArgumentException`; the default is not used in its
-  place.
+  number, `brewshot.maxInboxMessages` one up to 2147483646. Anything else is refused by name, on the
+  command line with **exit 2** before Chrome is looked for and in the library with an
+  `IllegalArgumentException`; the default is not used in its place.
 
 ## Docs
 

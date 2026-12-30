@@ -711,7 +711,7 @@ class MainCliTest {
                         if (key.startsWith("brewshot.gif.")) {
                             GifWriter.enforceDecodeBounds(List.of(Files.readAllBytes(png)));
                         } else {
-                            BrewShot.launch(10, 10);
+                            BrewShot.launch(10, 10).close(); // closed, should the limit ever be taken
                         }
                     }).getMessage().contains(key), "the library names it as well");
             }
@@ -736,12 +736,17 @@ class MainCliTest {
 
     @Test
     void anImageAxisLimitAboveTheIntRangeIsAGoodLimit(@TempDir Path directory) throws Exception {
-        Path png = directory.resolve("a.png");
-        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(4, 4,
+        // One pixel more on an axis than the default takes: with the default in place of the limit it is refused.
+        Path png = directory.resolve("wide.png");
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(BrewShot.DEFAULT_MAX_IMAGE_DIMENSION + 1, 1,
             java.awt.image.BufferedImage.TYPE_INT_RGB), "png", png.toFile());
         String key = "brewshot.maxImageDimension";
         String prior = System.getProperty(key);
         try {
+            System.clearProperty(key);
+            assertEquals(2, Main.run(new String[] {"diff", png.toString(), png.toString()}), "the default refuses it");
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
+                () -> BrewShot.enforceCaptureBounds(Files.readAllBytes(png)));
             System.setProperty(key, "3000000000");
             assertEquals(0, Main.run(new String[] {"diff", png.toString(), png.toString()}));
             BrewShot.enforceCaptureBounds(Files.readAllBytes(png));

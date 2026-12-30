@@ -1584,7 +1584,11 @@ public final class Main {
         }
     }
 
-    /** Every brewshot.* limit, before any browser or file work: a bad one is a usage error. */
+    /**
+     * Every brewshot.* limit; a bad one is a usage error. Asked when the command line has been read, so
+     * after the files that it names for scripts, headers and cookies, and before a browser is looked for
+     * or an output is written.
+     */
     private static void requireValidLimits() {
         BrewShot.requireValidLimits();
         GifWriter.requireValidLimits();
@@ -1872,9 +1876,13 @@ public final class Main {
               brewshot.maxImageDimension / maxImagePixels
                            image-header dimension checks after Base64 decode, before
                            artifact write or downstream full-raster decode
+              brewshot.maxConsoleBytes
+                           retained UTF-8 bytes of console and error text, per log
+              brewshot.gif.maxFrames / brewshot.gif.maxFrameDimension
+                           frame count / pixels per axis of each GIF frame
               brewshot.gif.maxDecodedBytes
-                           Σ width*height*4 decoded-raster accounting before full
-                           frame decode; not total GIF encoder heap
+                           Σ width*height*bytes per pixel, decoded-raster accounting
+                           before full frame decode; not total GIF encoder heap
 
             subcommands:
               diff a.png b.png   pixel diff -> citable verdict + threshold gate

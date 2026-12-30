@@ -4,7 +4,8 @@
 
 - **A safety limit with a typing error no longer goes back to the default in silence** (plan
   d6c4b15c). `-Dbrewshot.maxImageDimension=8l92`, zero or a negative number was read as if nothing
-  had been set. Every `brewshot.*` limit now has to be a positive whole number; capture, GIF
+  had been set. Every `brewshot.*` limit now has to be a positive whole number
+  (`brewshot.maxInboxMessages` up to 2147483646, as before); capture, GIF
   recording, `diff` and `verify` refuse anything else by its name with exit code 2, before Chrome is
   looked for.
   A program that uses BrewShot as a library gets an `IllegalArgumentException` from the launch, or
@@ -29,7 +30,7 @@
   SHA-256 remains an opt-in image-derived equality fingerprint, with no anonymity
   or redaction guarantee. A value-taking capture option now consumes a following
   `--artifact-sha256=...` token whole as its value; generic normalization previously
-  split off the attached suffix. Other boolean flags and manifest fields are unchanged.
+  split off the attached suffix. This change left the other boolean flags and the manifest fields alone.
 
 - **Bounded predicate waits** (plan 2459e652). `waitFor` now spends one monotonic
   outer budget across WebSocket sends, responses and retry pauses, while keeping
