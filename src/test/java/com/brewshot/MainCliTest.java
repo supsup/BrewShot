@@ -28,6 +28,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** CLI argument validation and scripted capture paths; receipt fixtures launch no real Chrome. */
 @Isolated("Scripted Main launch, process and stderr seams are restored before other tests run")
@@ -681,7 +682,66 @@ class MainCliTest {
         // = forms parse through to input resolution (exit 2 = "no such file", not unknown flag)
         assertEquals(2, Main.run(new String[] {"--clip-selector=svg", "no-such-file.html"}));
         assertEquals(2, Main.run(new String[] {"--scale=3", "no-such-file.html"}));
-        assertEquals(2, Main.run(new String[] {"--clip-padding=8", "no-such-file.html"}));
+        assertEquals(2, Main.run(new String[] {
+            "--clip-selector=svg", "--clip-padding=8", "no-such-file.html"}));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "brewshot.maxImageDimension", "brewshot.maxImagePixels", "brewshot.maxCdpMessageBytes",
+        "brewshot.maxInboxMessages", "brewshot.maxInboxBytes", "brewshot.maxConsoleBytes",
+        "brewshot.gif.maxFrameDimension", "brewshot.gif.maxFrames", "brewshot.gif.maxDecodedBytes"
+    })
+    void aLimitThatIsNoPositiveNumberIsRefusedByNameOnEveryLane(String key, @TempDir Path directory)
+            throws Exception {
+        Path page = Files.writeString(directory.resolve("page.html"), "<p>input</p>");
+        Path png = directory.resolve("a.png");
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(4, 4,
+            java.awt.image.BufferedImage.TYPE_INT_RGB), "png", png.toFile());
+        String prior = System.getProperty(key);
+        try {
+            for (String bad : List.of("8l92", "0", "-1", "", "1.5", "99999999999999999999")) {
+                System.setProperty(key, bad);
+                assertCapturePreflightRefusal(key, page.toString(),
+                    "-o", directory.resolve("shot.png").toString());
+                assertCapturePreflightRefusal(key, page.toString(), "--gif", "2",
+                    "-o", directory.resolve("film.gif").toString());
+                Object[] diff = runCapturingStderr("diff", png.toString(), png.toString());
+                assertEquals(2, diff[0], key + "=" + bad + ": " + diff[1]);
+                assertTrue(((String) diff[1]).contains(key), (String) diff[1]);
+            }
+            System.setProperty(key, " 5000 ");
+            assertEquals(0, Main.run(new String[] {"diff", png.toString(), png.toString()}),
+                "a good value with blanks around it is taken: " + key);
+        } finally {
+            if (prior == null) { System.clearProperty(key); } else { System.setProperty(key, prior); }
+        }
+        assertFalse(Files.exists(directory.resolve("shot.png")));
+        assertFalse(Files.exists(directory.resolve("film.gif")));
+    }
+
+    @Test
+    void aSecondInputIsRefusedAndNeitherIsRepeated() throws Exception {
+        String errors = assertCapturePreflightRefusal("more than one input",
+            "https://user:fixture-secret@example.invalid/a", "https://example.invalid/b");
+        assertFalse(errors.contains("fixture-secret"), errors);
+        assertFalse(errors.contains("example.invalid"), errors);
+        assertCapturePreflightRefusal("more than one input", "-", "https://example.invalid/b");
+    }
+
+    @Test
+    void clipPaddingWithoutAClipIsRefused(@TempDir Path directory) throws Exception {
+        String page = Files.writeString(directory.resolve("page.html"), "<p>input</p>").toString();
+        String out = directory.resolve("shot.png").toString();
+        assertCapturePreflightRefusal("--clip-padding widens a clip", page, "--clip-padding", "4", "-o", out);
+        assertCapturePreflightRefusal("--clip-padding widens a clip", page, "--clip-padding", "0", "-o", out);
+        assertCapturePreflightRefusal("--clip-padding widens a clip", page, "--clip-padding", "4",
+            "--scale", "2", "-o", out);
+        for (String[] clip : new String[][] {
+                {"--clip-selector", "p"}, {"--clip-js", "({x:0,y:0,w:1,h:1})"}}) {
+            assertCapturePreflightRefusal("not a URL, an existing file",
+                "no-such-file.html", clip[0], clip[1], "--clip-padding", "4", "-o", out);
+        }
     }
 
     @Test

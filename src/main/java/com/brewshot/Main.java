@@ -184,6 +184,7 @@ public final class Main {
         String clipSelector = null;
         double scale = 1.0;
         double clipPadding = 0;
+        boolean clipPaddingSet = false;
         String failJs = null;
         Path jsonManifest = null;
         boolean artifactSha256 = false;
@@ -253,7 +254,10 @@ public final class Main {
                 case "--clip-js" -> clipJs = requireValue(args, ++i);
                 case "--clip-selector" -> clipSelector = requireValue(args, ++i);
                 case "--scale" -> scale = posDouble("--scale", requireValue(args, ++i));
-                case "--clip-padding" -> clipPadding = nonNegDouble("--clip-padding", requireValue(args, ++i));
+                case "--clip-padding" -> {
+                    clipPadding = nonNegDouble("--clip-padding", requireValue(args, ++i));
+                    clipPaddingSet = true;
+                }
                 case "--fail-js" -> failJs = requireValue(args, ++i);
                 case "--json" -> jsonManifest = Path.of(requireValue(args, ++i));
                 case "--artifact-sha256", "--artifact-sha256=true" -> artifactSha256 = true;
@@ -321,10 +325,15 @@ public final class Main {
                     if (args[i].startsWith("-") && !args[i].equals("-")) {
                         return err("unknown flag: " + args[i]);
                     }
+                    if (input != null) {
+                        // The input may be a URL with a password in it, so neither is repeated here.
+                        return err("more than one input was given; a capture takes one URL, file or '-'");
+                    }
                     input = args[i];
                 }
             }
         }
+        requireValidLimits();
         } catch (IllegalArgumentException | java.io.IOException e) {
             return err(e.getMessage());
         }
@@ -406,6 +415,9 @@ public final class Main {
             return err("clip/scale flags are raster-only and cannot apply to a .pdf output "
                 + "(PDF is paged, not clipped) — drop --clip-selector/--clip-js/--scale/--clip-padding, "
                 + "or write a raster format (.png/.jpg/.jpeg)");
+        }
+        if (clipPaddingSet && clipSelector == null && clipJs == null) {
+            return err("--clip-padding widens a clip and there is none; add --clip-selector or --clip-js");
         }
         if (jsonManifest != null) {
             try {
@@ -814,6 +826,7 @@ public final class Main {
             // reverting to the default mid-batch (review brewshot/242 finding 2).
             maxDimension = positiveLimitProperty(DIMENSION_LIMIT_PROPERTY, DEFAULT_MAX_DIMENSION);
             maxPixels = positiveLimitProperty(PIXELS_LIMIT_PROPERTY, DEFAULT_MAX_PIXELS);
+            requireValidLimits();
         } catch (IllegalArgumentException badLimit) {
             return err(badLimit.getMessage());
         }
@@ -1570,6 +1583,12 @@ public final class Main {
         }
     }
 
+    /** Every brewshot.* limit, before any browser or file work: a bad one is a usage error. */
+    private static void requireValidLimits() {
+        BrewShot.requireValidLimits();
+        GifWriter.requireValidLimits();
+    }
+
     private record NamedPath(String role, Path path) { }
 
     /**
@@ -1845,7 +1864,7 @@ public final class Main {
                            once, exit 1 if nothing matches); composes with --scale
               --version    print the version and exit
 
-            JVM resource ceilings (-D):
+            JVM resource ceilings (-D); a value that is no positive whole number exits 2:
               brewshot.maxCdpMessageBytes  exact UTF-8 bytes per complete CDP message
               brewshot.maxInboxMessages / brewshot.maxInboxBytes
                            undrained message count / exact retained UTF-8 bytes

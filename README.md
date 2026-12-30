@@ -1095,7 +1095,9 @@ Resource controls, each a separate axis:
   `-Dbrewshot.gif.maxFrames` (default 1000),
   `-Dbrewshot.gif.maxFrameDimension` (default 4096/axis), and
   `-Dbrewshot.gif.maxDecodedBytes` (default 512 MiB) inspect frame headers and
-  bound `Σ width * height * 4`. The last value is a raster accounting proxy, not
+  bound `Σ width * height * 4`. Each `-Dbrewshot.*` limit wants a positive whole
+  number: anything else is refused by name (CLI **exit 2**, library
+  `IllegalArgumentException`), and the default is not used in its place. The last value is a raster accounting proxy, not
   total encoder heap: compressed frames, Java objects, palette/index buffers,
   and encoder state are additional.
 

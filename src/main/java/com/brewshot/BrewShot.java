@@ -316,25 +316,7 @@ public final class BrewShot implements AutoCloseable {
     /** Default per-log retained-byte budget for console/error text, 1 MB. -Dbrewshot.maxConsoleBytes. */
     static final long DEFAULT_MAX_CONSOLE_BYTES = 1_048_576L;
 
-    private static int intProp(String key, int dflt) {
-        String v = System.getProperty(key);
-        if (v != null) {
-            try { int n = Integer.parseInt(v.trim()); if (n > 0) { return n; } }
-            catch (NumberFormatException ignored) { /* fall through to default */ }
-        }
-        return dflt;
-    }
-
-    private static long longProp(String key, long dflt) {
-        String v = System.getProperty(key);
-        if (v != null) {
-            try { long n = Long.parseLong(v.trim()); if (n > 0) { return n; } }
-            catch (NumberFormatException ignored) { /* fall through to default */ }
-        }
-        return dflt;
-    }
-
-    private static int boundedPositiveIntProp(String key, int dflt, int max) {
+    static int boundedPositiveIntProp(String key, int dflt, int max) {
         String raw = System.getProperty(key);
         if (raw == null) { return dflt; }
         int value;
@@ -349,7 +331,7 @@ public final class BrewShot implements AutoCloseable {
         return value;
     }
 
-    private static long positiveLongProp(String key, long dflt) {
+    static long positiveLongProp(String key, long dflt) {
         String raw = System.getProperty(key);
         if (raw == null) { return dflt; }
         long value;
@@ -371,11 +353,12 @@ public final class BrewShot implements AutoCloseable {
     }
 
     private static int maxImageDimension() {
-        return intProp("brewshot.maxImageDimension", DEFAULT_MAX_IMAGE_DIMENSION);
+        return boundedPositiveIntProp("brewshot.maxImageDimension",
+            DEFAULT_MAX_IMAGE_DIMENSION, Integer.MAX_VALUE);
     }
 
     private static long maxImagePixels() {
-        return longProp("brewshot.maxImagePixels", DEFAULT_MAX_IMAGE_PIXELS);
+        return positiveLongProp("brewshot.maxImagePixels", DEFAULT_MAX_IMAGE_PIXELS);
     }
 
     private static long maxCdpMessageBytes() {
@@ -393,7 +376,20 @@ public final class BrewShot implements AutoCloseable {
     }
 
     private static long maxConsoleBytes() {
-        return longProp("brewshot.maxConsoleBytes", DEFAULT_MAX_CONSOLE_BYTES);
+        return positiveLongProp("brewshot.maxConsoleBytes", DEFAULT_MAX_CONSOLE_BYTES);
+    }
+
+    /**
+     * Read every limit of a capture once. A value that is no positive whole number is refused by
+     * its name; the default in its place would be a limit that nobody asked for.
+     */
+    static void requireValidLimits() {
+        maxImageDimension();
+        maxImagePixels();
+        maxCdpMessageBytes();
+        maxInboxMessages();
+        maxInboxBytes();
+        maxConsoleBytes();
     }
 
     /**
@@ -1815,6 +1811,7 @@ public final class BrewShot implements AutoCloseable {
         BrewShot c = null;
         try {
             // Validate every configured bound before allocating or contacting Chrome.
+            requireValidLimits();
             int inboxCap = maxInboxMessages();
             long maxMessageBytes = maxCdpMessageBytes();
             long maxRetainedBytes = maxInboxBytes();
@@ -2623,13 +2620,14 @@ public final class BrewShot implements AutoCloseable {
      * {@link #consoleDropped()}/{@link #errorsDropped()}.
      */
     static final class BoundedLog {
+        /** Read once: a value that turns bad later must not fail inside the event listener. */
+        private final long maxBytes = maxConsoleBytes();
         private final List<String> entries = new ArrayList<>();
         private long bytes;
         private boolean truncated;
         private long dropped;
 
         void record(String entry) {
-            long maxBytes = maxConsoleBytes();
             if (truncated || entries.size() >= CONSOLE_CAP) {
                 if (!truncated) {
                     entries.add("... (capped at " + CONSOLE_CAP + " entries)");

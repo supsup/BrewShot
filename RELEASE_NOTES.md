@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **A safety limit with a typing error no longer goes back to the default in silence** (plan
+  d6c4b15c). `-Dbrewshot.maxImageDimension=8l92`, zero or a negative number was read as if nothing
+  had been set. Every `brewshot.*` limit now has to be a positive whole number; capture, GIF
+  recording and `diff` refuse anything else by its name with exit code 2, before Chrome is looked for.
+  A program that uses BrewShot as a library gets an `IllegalArgumentException` from the launch, or
+  from the GIF writer for its three limits.
+  Two inputs on one command line are refused as well: before, the last one won without a word. And
+  `--clip-padding` needs `--clip-selector` or `--clip-js`; without one it was ignored.
+
 - **CLI dimensions and masks.** BrewShot now rejects extra separators in
   `--size 640x480x` and `diff --mask 0,0,8,9,` with exit code 2 before
   capturing a page or reading the images.

@@ -79,33 +79,24 @@ final class GifWriter {
     static final long DEFAULT_MAX_DECODED_BYTES = 536_870_912L;
 
     private static int maxFrameDimension() {
-        return intProp("brewshot.gif.maxFrameDimension", DEFAULT_MAX_FRAME_DIMENSION);
+        return BrewShot.boundedPositiveIntProp("brewshot.gif.maxFrameDimension",
+            DEFAULT_MAX_FRAME_DIMENSION, Integer.MAX_VALUE);
     }
 
     private static int maxFrames() {
-        return intProp("brewshot.gif.maxFrames", DEFAULT_MAX_FRAMES);
+        return BrewShot.boundedPositiveIntProp("brewshot.gif.maxFrames",
+            DEFAULT_MAX_FRAMES, Integer.MAX_VALUE);
     }
 
     private static long maxDecodedBytes() {
-        return longProp("brewshot.gif.maxDecodedBytes", DEFAULT_MAX_DECODED_BYTES);
+        return BrewShot.positiveLongProp("brewshot.gif.maxDecodedBytes", DEFAULT_MAX_DECODED_BYTES);
     }
 
-    private static int intProp(String key, int dflt) {
-        String v = System.getProperty(key);
-        if (v != null) {
-            try { int n = Integer.parseInt(v.trim()); if (n > 0) { return n; } }
-            catch (NumberFormatException ignored) { /* fall through to default */ }
-        }
-        return dflt;
-    }
-
-    private static long longProp(String key, long dflt) {
-        String v = System.getProperty(key);
-        if (v != null) {
-            try { long n = Long.parseLong(v.trim()); if (n > 0) { return n; } }
-            catch (NumberFormatException ignored) { /* fall through to default */ }
-        }
-        return dflt;
+    /** Read every limit of a recording once; a bad value is refused by its name. */
+    static void requireValidLimits() {
+        maxFrameDimension();
+        maxFrames();
+        maxDecodedBytes();
     }
 
     /**
