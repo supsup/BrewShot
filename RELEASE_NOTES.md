@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **CLI dimensions and masks.** BrewShot now rejects extra separators in
+  `--size 640x480x` and `diff --mask 0,0,8,9,` with exit code 2 before
+  capturing a page or reading the images.
+
 - **Producer-receipt follow-ups** (plan 8822ec44). Capture now accepts attached
   `--artifact-sha256=true` and `=false`; a bare flag still enables, repeated flags
   use the last value, and invalid attached values refuse before browser work.
