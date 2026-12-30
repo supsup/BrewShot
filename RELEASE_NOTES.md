@@ -74,7 +74,7 @@
   the shutdown report counted every registered lease as an unreaped process (and, because the
   SIGKILL flag set at close is sticky, described it as killed and still alive). Each lease is
   now classified by what is observed alive when the report is made. A capture that leaves no
-  process alive prints nothing about cleanup. One that does gets a stderr line naming the
+  process alive prints no process warning. One that does gets a stderr line naming the
   pid(s) with a `ps -p` command, **exit 6** in place of 0 (the output is written; a run that
   already failed keeps its own code), and a `cleanup` object in `--json` (`state`,
   `liveProcessObserved`, `livePids`, `liveWithoutPid`, `exitedUnreapedPids`, `profile`,
@@ -91,6 +91,18 @@
   exit 6 as a rendered job, logs one line per such job with the job id and the number of
   processes still alive, and counts them. Not changed: which signals are sent, the waits, the release
   gates and when a profile is deleted. `brewshot verify` does not set exit 6.
+- **JVM shutdown asks every live Chrome lease to stop before it waits** (plan 07a0b891).
+  Previously, waiting on earlier leases could use up the budget before later
+  ones got a stop request. The shutdown hook now tries SIGTERM for every live
+  lease in its initial snapshot. Only then does it start the five-second budget
+  for process waits and retries. Shutdown as a whole can take longer.
+  The signal pass never calls `destroyForcibly()`. The reap pass can use it
+  on the tracked process tree if processes are still alive and time remains.
+  A process that ignores SIGTERM may survive if the budget runs out before
+  the reap pass reaches its lease.
+  On budget expiry, the September 7 fix wrote “asked to stop but not confirmed
+  reaped ... may still be running” to stderr. For the current warning and when
+  it appears, see the cleanup reporting entry above (plan f5f02722).
 - **A local `.svg` input now sizes its own viewport; `--size auto` asks for that by
   name** (plan 982dcab9). Shooting an SVG used to mean parsing its `width`/`height` by
   hand for `--size`, or getting a small drawing in the corner of the 1280x900 default.
