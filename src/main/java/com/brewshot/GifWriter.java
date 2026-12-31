@@ -75,37 +75,26 @@ final class GifWriter {
     static final int DEFAULT_MAX_FRAME_DIMENSION = 4096;
     /** Default max number of frames in one GIF. -Dbrewshot.gif.maxFrames. */
     static final int DEFAULT_MAX_FRAMES = 1000;
-    /** Default decoded-raster accounting ceiling (Σ w*h*4), 512 MiB. */
+    /** Default decoded-raster accounting ceiling (Σ w*h*bytes per pixel), 512 MiB. */
     static final long DEFAULT_MAX_DECODED_BYTES = 536_870_912L;
 
-    private static int maxFrameDimension() {
-        return intProp("brewshot.gif.maxFrameDimension", DEFAULT_MAX_FRAME_DIMENSION);
+    private static long maxFrameDimension() {
+        return BrewShot.positiveLongProp("brewshot.gif.maxFrameDimension", DEFAULT_MAX_FRAME_DIMENSION);
     }
 
-    private static int maxFrames() {
-        return intProp("brewshot.gif.maxFrames", DEFAULT_MAX_FRAMES);
+    private static long maxFrames() {
+        return BrewShot.positiveLongProp("brewshot.gif.maxFrames", DEFAULT_MAX_FRAMES);
     }
 
     private static long maxDecodedBytes() {
-        return longProp("brewshot.gif.maxDecodedBytes", DEFAULT_MAX_DECODED_BYTES);
+        return BrewShot.positiveLongProp("brewshot.gif.maxDecodedBytes", DEFAULT_MAX_DECODED_BYTES);
     }
 
-    private static int intProp(String key, int dflt) {
-        String v = System.getProperty(key);
-        if (v != null) {
-            try { int n = Integer.parseInt(v.trim()); if (n > 0) { return n; } }
-            catch (NumberFormatException ignored) { /* fall through to default */ }
-        }
-        return dflt;
-    }
-
-    private static long longProp(String key, long dflt) {
-        String v = System.getProperty(key);
-        if (v != null) {
-            try { long n = Long.parseLong(v.trim()); if (n > 0) { return n; } }
-            catch (NumberFormatException ignored) { /* fall through to default */ }
-        }
-        return dflt;
+    /** Read every limit of a recording once; a bad value is refused by its name. */
+    static void requireValidLimits() {
+        maxFrameDimension();
+        maxFrames();
+        maxDecodedBytes();
     }
 
     /**
@@ -130,12 +119,12 @@ final class GifWriter {
      * defect.</p>
      */
     static void enforceDecodeBounds(List<byte[]> pngFrames) throws IOException {
-        int frameLimit = maxFrames();
+        long frameLimit = maxFrames();
         if (pngFrames.size() > frameLimit) {
             throw new IOException("gif refused: " + pngFrames.size()
                 + " frames exceeds the limit " + frameLimit + " (brewshot.gif.maxFrames)");
         }
-        int maxDim = maxFrameDimension();
+        long maxDim = maxFrameDimension();
         long maxDecoded = maxDecodedBytes();
         long decoded = 0;
         for (int i = 0; i < pngFrames.size(); i++) {

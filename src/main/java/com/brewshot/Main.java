@@ -184,6 +184,7 @@ public final class Main {
         String clipSelector = null;
         double scale = 1.0;
         double clipPadding = 0;
+        boolean clipPaddingSet = false;
         String failJs = null;
         Path jsonManifest = null;
         boolean artifactSha256 = false;
@@ -253,7 +254,10 @@ public final class Main {
                 case "--clip-js" -> clipJs = requireValue(args, ++i);
                 case "--clip-selector" -> clipSelector = requireValue(args, ++i);
                 case "--scale" -> scale = posDouble("--scale", requireValue(args, ++i));
-                case "--clip-padding" -> clipPadding = nonNegDouble("--clip-padding", requireValue(args, ++i));
+                case "--clip-padding" -> {
+                    clipPadding = nonNegDouble("--clip-padding", requireValue(args, ++i));
+                    clipPaddingSet = true;
+                }
                 case "--fail-js" -> failJs = requireValue(args, ++i);
                 case "--json" -> jsonManifest = Path.of(requireValue(args, ++i));
                 case "--artifact-sha256", "--artifact-sha256=true" -> artifactSha256 = true;
@@ -321,10 +325,15 @@ public final class Main {
                     if (args[i].startsWith("-") && !args[i].equals("-")) {
                         return err("unknown flag: " + args[i]);
                     }
+                    if (input != null) {
+                        // The input may be a URL with a password in it, so neither is repeated here.
+                        return err("more than one input was given; a capture takes one URL, file or '-'");
+                    }
                     input = args[i];
                 }
             }
         }
+        requireValidLimits();
         } catch (IllegalArgumentException | java.io.IOException e) {
             return err(e.getMessage());
         }
@@ -372,7 +381,7 @@ public final class Main {
                 return err("--clip-selector/--clip-js are still-shot flags — film an element with "
                     + "--gif-element SEL instead");
             }
-            if (clipPadding != 0) {
+            if (clipPaddingSet) {
                 return err("--clip-padding is still-shot only (the GIF recorders film the exact "
                     + "element/page box)");
             }
@@ -402,10 +411,13 @@ public final class Main {
         // FIRST, so they would be silently ignored — a full-page PDF where the caller asked for a
         // crop. BrewShot output is review evidence, so refuse LOUDLY (exit 2) rather than emit a
         // silently-wrong artifact (Fix review, brewshot 99 F1).
-        if (pdfOut && (clipSelector != null || clipJs != null || scale != 1.0 || clipPadding != 0)) {
+        if (pdfOut && (clipSelector != null || clipJs != null || scale != 1.0 || clipPaddingSet)) {
             return err("clip/scale flags are raster-only and cannot apply to a .pdf output "
                 + "(PDF is paged, not clipped) — drop --clip-selector/--clip-js/--scale/--clip-padding, "
                 + "or write a raster format (.png/.jpg/.jpeg)");
+        }
+        if (clipPaddingSet && clipSelector == null && clipJs == null) {
+            return err("--clip-padding widens a clip and there is none; add --clip-selector or --clip-js");
         }
         if (jsonManifest != null) {
             try {
@@ -698,6 +710,7 @@ public final class Main {
                     }
                 }
             }
+            requireValidLimits();
         } catch (IllegalArgumentException invalid) {
             return err(invalid.getMessage());
         }
@@ -814,6 +827,7 @@ public final class Main {
             // reverting to the default mid-batch (review brewshot/242 finding 2).
             maxDimension = positiveLimitProperty(DIMENSION_LIMIT_PROPERTY, DEFAULT_MAX_DIMENSION);
             maxPixels = positiveLimitProperty(PIXELS_LIMIT_PROPERTY, DEFAULT_MAX_PIXELS);
+            requireValidLimits();
         } catch (IllegalArgumentException badLimit) {
             return err(badLimit.getMessage());
         }
@@ -1570,6 +1584,16 @@ public final class Main {
         }
     }
 
+    /**
+     * Every brewshot.* limit; a bad one is a usage error. Asked when the command line has been read, so
+     * after the files that it names for scripts, headers and cookies, and before a browser is looked for
+     * or an output is written.
+     */
+    private static void requireValidLimits() {
+        BrewShot.requireValidLimits();
+        GifWriter.requireValidLimits();
+    }
+
     private record NamedPath(String role, Path path) { }
 
     /**
@@ -1845,16 +1869,20 @@ public final class Main {
                            once, exit 1 if nothing matches); composes with --scale
               --version    print the version and exit
 
-            JVM resource ceilings (-D):
+            JVM resource ceilings (-D); no positive whole number in range: exit 2
               brewshot.maxCdpMessageBytes  exact UTF-8 bytes per complete CDP message
               brewshot.maxInboxMessages / brewshot.maxInboxBytes
                            undrained message count / exact retained UTF-8 bytes
               brewshot.maxImageDimension / maxImagePixels
                            image-header dimension checks after Base64 decode, before
                            artifact write or downstream full-raster decode
+              brewshot.maxConsoleBytes
+                           retained UTF-8 bytes of console and error text, per log
+              brewshot.gif.maxFrames / brewshot.gif.maxFrameDimension
+                           frame count / pixels per axis of each GIF frame
               brewshot.gif.maxDecodedBytes
-                           Σ width*height*4 decoded-raster accounting before full
-                           frame decode; not total GIF encoder heap
+                           Σ width*height*bytes per pixel, decoded-raster accounting
+                           before full frame decode; not total GIF encoder heap
 
             subcommands:
               diff a.png b.png   pixel diff -> citable verdict + threshold gate

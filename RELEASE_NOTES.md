@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **A safety limit with a typing error no longer goes back to the default in silence** (plan
+  d6c4b15c). `-Dbrewshot.maxImageDimension=8l92`, zero or a negative number was read as if nothing
+  had been set. Every `brewshot.*` limit now has to be a positive whole number
+  (`brewshot.maxInboxMessages` up to 2147483646, as before); capture, GIF
+  recording, `diff` and `verify` refuse anything else by its name with exit code 2, before Chrome is
+  looked for.
+  A program that uses BrewShot as a library gets an `IllegalArgumentException` from the launch, or
+  from the GIF writer for its three limits.
+  Two inputs on one command line are refused as well: before, the last one won without a word. A switch
+  that takes no value counts here too: `--reduced-motion=true page.html` was read as two inputs and
+  happened to work; write `--reduced-motion page.html`. The same goes for `--artifact-sha256 false
+  page.html`; write `--artifact-sha256=false page.html`. And
+  `--clip-padding` needs `--clip-selector` or `--clip-js`; without one it was ignored.
+
 - **CLI dimensions and masks.** BrewShot now rejects extra separators in
   `--size 640x480x` and `diff --mask 0,0,8,9,` with exit code 2 before
   capturing a page or reading the images.
@@ -16,7 +30,7 @@
   SHA-256 remains an opt-in image-derived equality fingerprint, with no anonymity
   or redaction guarantee. A value-taking capture option now consumes a following
   `--artifact-sha256=...` token whole as its value; generic normalization previously
-  split off the attached suffix. Other boolean flags and manifest fields are unchanged.
+  split off the attached suffix. This change left the other boolean flags and the manifest fields alone.
 
 - **Bounded predicate waits** (plan 2459e652). `waitFor` now spends one monotonic
   outer budget across WebSocket sends, responses and retry pauses, while keeping

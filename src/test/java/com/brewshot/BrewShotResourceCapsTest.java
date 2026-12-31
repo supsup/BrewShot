@@ -633,6 +633,18 @@ class BrewShotResourceCapsTest {
     }
 
     @Test
+    void aConsoleBudgetThatTurnsBadLaterDoesNotFailARunningLog() {
+        setProp("brewshot.maxConsoleBytes", "200");
+        BrewShot.BoundedLog log = new BrewShot.BoundedLog();
+        setProp("brewshot.maxConsoleBytes", "8l92");
+        log.record("log: still kept");
+        assertEquals(List.of("log: still kept"), log.view());
+        IllegalArgumentException refused = org.junit.jupiter.api.Assertions.assertThrows(
+            IllegalArgumentException.class, BrewShot::requireValidLimits);
+        assertTrue(refused.getMessage().contains("brewshot.maxConsoleBytes"), refused.getMessage());
+    }
+
+    @Test
     void manyConsoleEntriesAreBoundedToTheByteBudget() {
         setProp("brewshot.maxConsoleBytes", "500");
         BrewShot.BoundedLog log = new BrewShot.BoundedLog();
